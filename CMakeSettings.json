@@ -1,0 +1,164 @@
+{
+  // Informationen zu dieser Datei finden Sie unter https://go.microsoft.com//fwlink//?linkid=834763.
+  // Weitere Informationen finden sich unter https://docs.microsoft.com/en-us/cpp/ide/cmake-tools-for-visual-cpp#environment-variables
+  "environments": [
+    {
+      "remoteMachine": "127.0.0.1", //"${defaultRemoteMachineName}",  --> https://developercommunity.visualstudio.com/content/problem/317158/default-remote-machine.html
+      "remoteRootDir": "/var/tmp/${projectDirName}",
+      "remoteCmakeExecutable": "/snap/bin/cmake",
+      "remoteToolchainPath": "$DEVTOOLS/tool_cmake/addons/modulesX/Platform",
+      "localToolchainPath": "${env.DEVTOOLS}/tool_cmake/addons/modulesX/Platform",
+      "vsAdaptedBuildFolderVsNinja": "msvc-Ninja",
+      "vsAdaptedBuildFolderLinux": "msvc-Unix_Makefiles",
+      "rsyncCommand": "-c -m --progress --stats --filter=\"merge ${workspaceRoot}/private/make/rsync_filter.txt\""
+    }
+  ],
+  "configurations": [
+    {
+      "name": "Linux-Debug-x64",
+      "generator": "Unix Makefiles",
+      "intelliSenseMode": "linux-gcc-x64",
+      "configurationType": "debug", // CMAKE_BUILD_TYPE
+      "inheritEnvironments": [ "linux-x64" ],
+      "cmakeExecutable": "${env.remoteCmakeExecutable}",
+      "environments": [
+        { "MSC_TARGET_NAME": "ubuntu24-gcc-x64" }, // According to specification in $DEVTOOLS/tool_cmake/addons/modulesX/MSCTargetDir.cmake
+        { "MSC_CONFIG_TYPE": "debug" }
+      ], // install target to '/public/bin/${MSC_TARGET_NAME}/${CMAKE_BUILD_TYPE'
+      "remoteMachineName": "${env.remoteMachine}",
+      "remoteCMakeListsRoot": "${env.remoteRootDir}",
+      "remoteBuildRoot": "${env.remoteRootDir}/private/generated/${env.vsAdaptedBuildFolderLinux}/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_BINARY_DIR
+      "remoteInstallRoot": "${env.remoteRootDir}/public/bin/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_INSTALL_PREFIX
+      "remoteCopySources": true,
+      "remoteCopySourcesOutputVerbosity": "Diagnostic",
+      "remoteCopySourcesConcurrentCopies": "10",
+      "remoteCopySourcesMethod": "rsync",
+      "rsyncCommandArgs": "${env.rsyncCommand}",
+      "cmakeToolchain": "${env.remoteToolchainPath}/linux-gcc-x64.cmake", // CMAKE_TOOLCHAIN_FILE
+      "buildCommandArgs": "-j$(nproc) VERBOSE=1",
+      "ctestCommandArgs": "",
+      "remotePostbuildCommand": "make install",
+      "remotePrebuildCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh; chmod -R 0777 ${env.remoteRootDir}/private/dependencies/automationframework/public/bin/*; ${env.remoteRootDir}/private/make/cleanup_rsync_folder.sh",
+      "remotePreGenerateCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh",
+      "remoteCopySourcesExclusionList": [ "private/dependencies" ]
+    },
+    {
+      "name": "Linux-Release-x64",
+      "generator": "Unix Makefiles",
+      "intelliSenseMode": "linux-gcc-x64",
+      "configurationType": "release", // CMAKE_BUILD_TYPE
+      "inheritEnvironments": [ "linux-x64" ],
+      "cmakeExecutable": "${env.remoteCmakeExecutable}",
+      "environments": [
+        { "MSC_TARGET_NAME": "ubuntu24-gcc-x64" }, // According to specification in $DEVTOOLS/tool_cmake/addons/modulesX/MSCTargetDir.cmake
+        { "MSC_CONFIG_TYPE": "release" }
+      ], // install target to '/public/bin/${MSC_TARGET_NAME}/${CMAKE_BUILD_TYPE'
+      "remoteMachineName": "${env.remoteMachine}",
+      "remoteCMakeListsRoot": "${env.remoteRootDir}",
+      "remoteBuildRoot": "${env.remoteRootDir}/private/generated/${env.vsAdaptedBuildFolderLinux}/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_BINARY_DIR
+      "remoteInstallRoot": "${env.remoteRootDir}/public/bin/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_INSTALL_PREFIX
+      "remoteCopySources": true,
+      "remoteCopySourcesOutputVerbosity": "Diagnostic",
+      "remoteCopySourcesConcurrentCopies": "10",
+      "remoteCopySourcesMethod": "rsync",
+      "rsyncCommandArgs": "${env.rsyncCommand}",
+      "cmakeToolchain": "${env.remoteToolchainPath}/linux-gcc-x64.cmake", // CMAKE_TOOLCHAIN_FILE
+      "buildCommandArgs": "-j$(nproc) VERBOSE=1",
+      "ctestCommandArgs": "",
+      "remotePostbuildCommand": "make install",
+      "remotePrebuildCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh; chmod -R 0777 ${env.remoteRootDir}/private/dependencies/automationframework/public/bin/*; ${env.remoteRootDir}/private/make/cleanup_rsync_folder.sh",
+      "remotePreGenerateCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh",
+      "remoteCopySourcesExclusionList": [ "private/dependencies" ]
+    },
+    {
+      "name": "Linux-Debug-aarch64",
+      "generator": "Unix Makefiles",
+      "intelliSenseMode": "linux-gcc-arm",
+      "configurationType": "debug", // CMAKE_BUILD_TYPE
+      "inheritEnvironments": [ "linux-arm" ],
+      "cmakeExecutable": "${env.remoteCmakeExecutable}",
+      "environments": [
+        { "MSC_TARGET_NAME": "ubuntu24-gcc-aarch64" }, // According to specification in $DEVTOOLS/tool_cmake/addons/modulesX/MSCTargetDir.cmake
+        { "MSC_CONFIG_TYPE": "debug" }
+      ], // install target to '/public/bin/${MSC_TARGET_NAME}/${CMAKE_BUILD_TYPE'
+      "remoteMachineName": "${env.remoteMachine}",
+      "remoteCMakeListsRoot": "${env.remoteRootDir}",
+      "remoteBuildRoot": "${env.remoteRootDir}/private/generated/${env.vsAdaptedBuildFolderLinux}/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_BINARY_DIR
+      "remoteInstallRoot": "${env.remoteRootDir}/public/bin/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_INSTALL_PREFIX
+      "remoteCopySources": true,
+      "remoteCopySourcesOutputVerbosity": "Diagnostic",
+      "remoteCopySourcesConcurrentCopies": "10",
+      "remoteCopySourcesMethod": "rsync",
+      "rsyncCommandArgs": "${env.rsyncCommand}",
+      "cmakeToolchain": "${env.remoteToolchainPath}/linux-gcc-aarch64.cmake", // CMAKE_TOOLCHAIN_FILE
+      "buildCommandArgs": "-j$(nproc) VERBOSE=1",
+      "ctestCommandArgs": "",
+      "remotePostbuildCommand": "make install",
+      "remotePrebuildCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh; chmod -R 0777 ${env.remoteRootDir}/private/dependencies/automationframework/public/bin/*; ${env.remoteRootDir}/private/make/cleanup_rsync_folder.sh",
+      "remotePreGenerateCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh",
+      "remoteCopySourcesExclusionList": [ "private/dependencies" ]
+    },
+    {
+      "name": "Linux-Release-aarch64",
+      "generator": "Unix Makefiles",
+      "intelliSenseMode": "linux-gcc-arm",
+      "configurationType": "release", // CMAKE_BUILD_TYPE
+      "inheritEnvironments": [ "linux-arm" ],
+      "cmakeExecutable": "${env.remoteCmakeExecutable}",
+      "environments": [
+        { "MSC_TARGET_NAME": "ubuntu24-gcc-aarch64" }, // According to specification in $DEVTOOLS/tool_cmake/addons/modulesX/MSCTargetDir.cmake
+        { "MSC_CONFIG_TYPE": "release" }
+      ], // install target to '/public/bin/${MSC_TARGET_NAME}/${CMAKE_BUILD_TYPE'
+      "remoteMachineName": "${env.remoteMachine}",
+      "remoteCMakeListsRoot": "${env.remoteRootDir}",
+      "remoteBuildRoot": "${env.remoteRootDir}/private/generated/${env.vsAdaptedBuildFolderLinux}/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_BINARY_DIR
+      "remoteInstallRoot": "${env.remoteRootDir}/public/bin/${env.MSC_TARGET_NAME}/${configurationType}", // CMAKE_INSTALL_PREFIX
+      "remoteCopySources": true,
+      "remoteCopySourcesOutputVerbosity": "Diagnostic",
+      "remoteCopySourcesConcurrentCopies": "10",
+      "remoteCopySourcesMethod": "rsync",
+      "rsyncCommandArgs": "${env.rsyncCommand}",
+      "cmakeToolchain": "${env.remoteToolchainPath}/linux-gcc-aarch64.cmake", // CMAKE_TOOLCHAIN_FILE
+      "buildCommandArgs": "-j$(nproc) VERBOSE=1",
+      "ctestCommandArgs": "",
+      "remotePostbuildCommand": "make install",
+      "remotePrebuildCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh; chmod -R 0777 ${env.remoteRootDir}/private/dependencies/automationframework/public/bin/*; ${env.remoteRootDir}/private/make/cleanup_rsync_folder.sh",
+      "remotePreGenerateCommand": "sed -i -e 's/\r//g' ${env.remoteRootDir}/private/make/*.sh; ${env.remoteRootDir}/private/make/unzip.sh",
+      "remoteCopySourcesExclusionList": [ "private/dependencies" ]
+    },
+    {
+      "name": "Windows-Debug-x64",
+      "generator": "Ninja",
+      "configurationType": "debug", // CMAKE_BUILD_TYPE
+      "inheritEnvironments": [ "msvc_x64_x64" ],
+      "environments": [
+        { "MSC_TARGET_NAME": "win-msvc-x64" }, // According to specification in $DEVTOOLS/tool_cmake/addons/modulesX/MSCTargetDir.cmake
+        { "MSC_CONFIG_TYPE": "debug" }
+      ],
+      "intelliSenseMode": "windows-msvc-x64",
+      "buildRoot": "${workspaceRoot}\\private\\generated\\${env.vsAdaptedBuildFolderVsNinja}\\${env.MSC_TARGET_NAME}\\${configurationType}", // CMAKE_BINARY_DIR
+      "installRoot": "${workspaceRoot}\\public\\bin\\${env.MSC_TARGET_NAME}\\${configurationType}", // CMAKE_INSTALL_PREFIX
+      "cmakeToolchain": "${env.localToolchainPath}/win-msvc-x64.cmake",  // CMAKE_TOOLCHAIN_FILE
+      "buildCommandArgs": "-v install",
+      "ctestCommandArgs": "",
+      "cmakeExecutable": "${env.DEVTOOLS}\\tool_cmake\\cmake_win64\\bin\\cmake.exe"
+    },
+    {
+      "name": "Windows-Release-x64",
+      "generator": "Ninja",
+      "configurationType": "release", // CMAKE_BUILD_TYPE
+      "inheritEnvironments": [ "msvc_x64_x64" ],
+      "environments": [
+        { "MSC_TARGET_NAME": "win-msvc-x64" }, // According to specification in $DEVTOOLS/tool_cmake/addons/modulesX/MSCTargetDir.cmake
+        { "MSC_CONFIG_TYPE": "release" }
+      ],
+      "intelliSenseMode": "windows-msvc-x64",
+      "buildRoot": "${workspaceRoot}\\private\\generated\\${env.vsAdaptedBuildFolderVsNinja}\\${env.MSC_TARGET_NAME}\\${configurationType}", // CMAKE_BINARY_DIR
+      "installRoot": "${workspaceRoot}\\public\\bin\\${env.MSC_TARGET_NAME}\\${configurationType}", // CMAKE_INSTALL_PREFIX
+      "cmakeToolchain": "${env.localToolchainPath}/win-msvc-x64.cmake",  // CMAKE_TOOLCHAIN_FILE
+      "buildCommandArgs": "-v install",
+      "ctestCommandArgs": "",
+      "cmakeExecutable": "${env.DEVTOOLS}\\tool_cmake\\cmake_win64\\bin\\cmake.exe"
+    }
+  ]
+}

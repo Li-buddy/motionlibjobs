@@ -1,0 +1,10 @@
+# this is the white list for the junit creation of the coverage (that leads to test fails, when the coverage is too low
+#
+# each line represents one file
+# syntax:  <filepath>:<allowedCoverage>
+#
+# <filepath>          should be the end part of the file path
+# <allowedCoverage>   set the minimum allowed coverage (in percent) for the file, that will not lead to an test fail
+#
+impl\common\obj_register.cpp:24
+impl\geometry\wcs_coord_sys.cpp:80

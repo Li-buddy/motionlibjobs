@@ -1,0 +1,11 @@
+# coverage filter
+*/usr/include/*
+*/usr/lib/*
+*/private/dependencies/*
+*/private/src/helper/*
+*/private/src/thirdparty/*
+*/test/*
+*/generated/*
+*/public/include/motion/jobs/mockup/*
+*/public/include/motion/jobs/extension/*
+# end of filter

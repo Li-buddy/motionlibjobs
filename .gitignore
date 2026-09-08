@@ -1,0 +1,30 @@
+.vs
+.vscode
+
+*.properties
+
+private/dependencies
+private/generated
+private/log
+private/make/bin
+private/make/buildbuddylog.txt
+private/src/test/componenttest/cfg/json/temp
+out/
+
+public/bin
+public/lib
+public/cmake
+public/doc
+public/bundle
+public/test
+public/licenses/**
+
+# *.orig files from git merge
+*.orig
+
+*.log
+
+# generated cdf file
+cdf.used.xml
+cdf.original.xml
+CMakePresets.json
