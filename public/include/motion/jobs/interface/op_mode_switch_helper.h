@@ -82,7 +82,7 @@ namespace motion
       {
       public: // types
 
-        /// @brief context of the switch
+        /// @brief persistent state for switch progress and IPO handover
         /// 
         /// To keep this class state-less (although the operation mode switch is not), we require some context,
         /// that is provided by the caller and consistent for all calls of the opModeSwitch() function.
@@ -90,6 +90,7 @@ namespace motion
         {
           bool          m_switchTriggered {false};        ///< stores the information if the operation mode switch is already triggered
           std::uint32_t m_switchTimeout {0};              ///< timeout for the switch operation in cycles
+          bool          m_ipoExtrapolationInitialized {false}; ///< extrapolation state for the current known-mode sequence
         };
 
       public: // methods
@@ -180,6 +181,29 @@ namespace motion
                                                                         std::uint32_t mainDiagnosisCode, const motion::core::dia::CmdSourceInfoInternal& sourceInfo, motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout = SWITCH_TIMEOUT);
 
       private:
+        /// @brief Advance switch arbitration, command execution and timeout handling.
+        /// @return STS_OK if the requested mode was already active; STS_PENDING if the caller must perform IPO synchronization; error otherwise.
+        static job::JobResult advanceOperationModeSwitch(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
+                                                         std::uint32_t timeout, MotionAxsOperationMode& actualOperationMode);
+
+        /// @brief Keep IPO state continuous while the operation mode switch is in progress.
+        static job::JobResult synchronizeIpoDuringOperationModeSwitch(IObjAxs* obj, MotionAxsOperationMode targetMode,
+                                                                      MotionAxsOperationMode actualOperationMode, Context& ctx,
+                                                                      motion::core::cmd::axs::AxsCmdType axsCmdType);
+
+        /// @brief Clear the switch and IPO handover state.
+        static void resetOperationModeSwitch(IObjAxs* obj, Context& ctx);
+
+        /// @brief Run the mode-switch state machine and IPO handover.
+        static job::JobResult opModeSwitchImpl(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
+                                               motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout);
+
+        /// @brief Run capability checks and the mode-switch state machine.
+        static job::JobResult opModeSwitchWithCheckImpl(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
+                                                        std::uint32_t mainDiagnosisCode, const motion::core::dia::CmdSourceInfoInternal& sourceInfo,
+                                                        motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout,
+                                                        const char* diagnosisFunction);
+
         /// @brief get standstill info from the last commanded velocity
         /// @param opMode   current operation mode
         /// @param axsData  axis data

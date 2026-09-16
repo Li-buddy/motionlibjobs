@@ -15,6 +15,8 @@
 // ---------------------------------------------------------------------------
 // Include Files
 // ---------------------------------------------------------------------------
+#include <cstddef>
+
 #include "xTST_Test.h"
 #include "operationmode/job_obj_op_mode.h"
 
@@ -151,8 +153,10 @@ private: // types
     /// @brief mockup for extrapolationOpModeSwitch
     /// @param init 
     /// @return simulated result
-    motion::core::ObjectResult extrapolateOpModeSwitch([[maybe_unused]] bool init) override
+    motion::core::ObjectResult extrapolateOpModeSwitch(bool init) override
     {
+      ++m_extrapolationInitCallCount;
+      m_lastExtrapolationInitValue = init;
       return m_result;
     }
     /// @brief setter for return code
@@ -160,6 +164,14 @@ private: // types
     void setObjectResult(motion::core::ObjectResult result)
     {
       m_result = result;
+    }
+    std::size_t getExtrapolationInitCallCount() const
+    {
+      return m_extrapolationInitCallCount;
+    }
+    bool getLastExtrapolationInitValue() const
+    {
+      return m_lastExtrapolationInitValue;
     }
     /// @brief get test capability manager interface
     /// @return capability manager interface
@@ -177,6 +189,8 @@ private: // types
   private:
     TestMockCapabilityMgr m_capMgr;
     motion::core::ObjectResult m_result {motion::core::ObjectResult::STS_OK}; ///< return code 
+    std::size_t m_extrapolationInitCallCount {0}; ///< number of operation-mode extrapolations
+    bool m_lastExtrapolationInitValue {false}; ///< init argument from the latest extrapolation
   };
 
   class TestAxisprofileAdapter : public test::MockAxisProfileAdapter

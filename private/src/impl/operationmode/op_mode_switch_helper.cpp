@@ -75,6 +75,14 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitchWithCheck(IObjAxs* 
 motion::core::job::JobResult OpModeSwitchHelper::opModeSwitchWithCheck(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
                                                                        std::uint32_t mainDiagnosisCode, const motion::core::dia::CmdSourceInfoInternal& sourceInfo, motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout)
 {
+  return opModeSwitchWithCheckImpl(obj, targetMode, ctx, mainDiagnosisCode, sourceInfo, axsCmdType, timeout, __FUNCTION__);
+}
+
+motion::core::job::JobResult OpModeSwitchHelper::opModeSwitchWithCheckImpl(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
+                                                                            std::uint32_t mainDiagnosisCode, const motion::core::dia::CmdSourceInfoInternal& sourceInfo,
+                                                                            motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout,
+                                                                            const char* diagnosisFunction)
+{
   std::cout << "OpModeSwitchHelper::opModeSwitchWithCheck" << std::endl;
   AxsCapability requiredCapability;
   switch (targetMode)
@@ -98,7 +106,7 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitchWithCheck(IObjAxs* 
   const CapabilityError* err = obj->getCapabilityMgr()->readTableElement(requiredCapability);
   if (err)
   {
-    dia->setNewDiag(mainDiagnosisCode, err->m_detailDiag, sourceInfo, __FILE__, __FUNCTION__, __LINE__,
+    dia->setNewDiag(mainDiagnosisCode, err->m_detailDiag, sourceInfo, __FILE__, diagnosisFunction, __LINE__,
                     "Requested opMode: %s; AddInfo: %s", motionAxsOperationModeToString(targetMode), err->m_addInfo.c_str());
     return job::JobResult::ERR_FKT_NOT_SUPPORTED;
   }
@@ -111,29 +119,29 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitchWithCheck(IObjAxs* 
     {
       MOTION_CORE_TRACE_ERROR("Switching to OpMode % s not possible.Axis was moving and OpMode is not cyclic available.", motionAxsOperationModeToString(targetMode));
       dia = obj->toIObj()->getDiagnosis();
-      dia->setNewDiag(mainDiagnosisCode, err->m_detailDiag, sourceInfo, __FILE__, __FUNCTION__, __LINE__,
+      dia->setNewDiag(mainDiagnosisCode, err->m_detailDiag, sourceInfo, __FILE__, diagnosisFunction, __LINE__,
                       "Requested opMode: %s; AddInfo: %s", motionAxsOperationModeToString(targetMode), err->m_addInfo.c_str());
       return job::JobResult::ERR_FKT_NOT_SUPPORTED;
     }
   }
 
-  auto res = opModeSwitch(obj, targetMode, ctx, axsCmdType, timeout);
+  auto res = opModeSwitchImpl(obj, targetMode, ctx, axsCmdType, timeout);
   if (job::jobStatusFailed(res))
   {
     // main diagnosis code have to be set by the command (because its command dependend) when receiving the error result of the job list execution
     switch (res)
     {
       case job::JobResult::ERR_TIMEOUT:     // timeout in opMode switch
-        dia->setNewDiag(mainDiagnosisCode, DETAILED_DIAG_SWITCH_OPMODE_TIMEOUT, sourceInfo, __FILE__, __FUNCTION__, __LINE__, "Requested opMode: %s", motionAxsOperationModeToString(targetMode));
+        dia->setNewDiag(mainDiagnosisCode, DETAILED_DIAG_SWITCH_OPMODE_TIMEOUT, sourceInfo, __FILE__, diagnosisFunction, __LINE__, "Requested opMode: %s", motionAxsOperationModeToString(targetMode));
         break;
 
       case job::JobResult::ERR_BUSY:        // an operation mode switch is ongoing, therefor no other switch is possible
-        dia->setNewDiag(mainDiagnosisCode, DETAILED_DIAG_SWITCH_OPMODE_SWITCH_ONGOING, sourceInfo, __FILE__, __FUNCTION__, __LINE__, "Requested opMode: %s, Active switch to: %s", motionAxsOperationModeToString(targetMode),
+        dia->setNewDiag(mainDiagnosisCode, DETAILED_DIAG_SWITCH_OPMODE_SWITCH_ONGOING, sourceInfo, __FILE__, diagnosisFunction, __LINE__, "Requested opMode: %s, Active switch to: %s", motionAxsOperationModeToString(targetMode),
                         motionAxsOperationModeToString(obj->getAxisProfileAdapter()->getLastCmdMotionOperationMode()));
         break;
 
       default:                              // generic error from the axis profile
-        dia->setNewDiag(mainDiagnosisCode, DETAILED_DIAG_SWITCH_OPMODE_FAILED, sourceInfo, __FILE__, __FUNCTION__, __LINE__, "Requested opMode: %s; Result %x", motionAxsOperationModeToString(targetMode), res);
+        dia->setNewDiag(mainDiagnosisCode, DETAILED_DIAG_SWITCH_OPMODE_FAILED, sourceInfo, __FILE__, diagnosisFunction, __LINE__, "Requested opMode: %s; Result %x", motionAxsOperationModeToString(targetMode), res);
         break;
     }
   }
@@ -150,23 +158,49 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, Moti
 
 motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx, motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout)
 {
+  return opModeSwitchImpl(obj, targetMode, ctx, axsCmdType, timeout);
+}
+
+motion::core::job::JobResult OpModeSwitchHelper::opModeSwitchImpl(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
+                                                                  motion::core::cmd::axs::AxsCmdType axsCmdType, std::uint32_t timeout)
+{
+  auto actualOperationMode = MotionAxsOperationMode::UNDEFINED;
+  auto switchProgress = advanceOperationModeSwitch(obj, targetMode, ctx, timeout, actualOperationMode);
+  if (switchProgress != job::JobResult::STS_PENDING)
+  {
+    resetOperationModeSwitch(obj, ctx);
+    return switchProgress;
+  }
+
+  auto ipoSyncResult = synchronizeIpoDuringOperationModeSwitch(obj, targetMode, actualOperationMode,
+                                                               ctx, axsCmdType);
+  if (ipoSyncResult == job::JobResult::STS_PENDING)
+  {
+    ctx.m_switchTriggered = true;
+  }
+  else
+  {
+    resetOperationModeSwitch(obj, ctx);
+  }
+  return ipoSyncResult;
+}
+
+motion::core::job::JobResult OpModeSwitchHelper::advanceOperationModeSwitch(IObjAxs* obj, MotionAxsOperationMode targetMode, Context& ctx,
+                                                                             std::uint32_t timeout, MotionAxsOperationMode& actualOperationMode)
+{
   if (obj->getData()->getOpModeSwitchOngoing() &&
      (targetMode != obj->getAxisProfileAdapter()->getLastCmdMotionOperationMode()))
   {
     MOTION_CORE_TRACE_ERROR("Switching to OpMode %s not possible. Switch ongoing LastCmdOpMode %s.", motionAxsOperationModeToString(targetMode), motionAxsOperationModeToString(obj->getAxisProfileAdapter()->getLastCmdMotionOperationMode()));
-    ctx.m_switchTriggered = false;
-    obj->getData()->setOpModeSwitchOngoing(false);
     return job::JobResult::ERR_BUSY;
   }
 
-  auto actualOperationMode = obj->getAxisProfileAdapter()->getMotionOperationMode();
+  actualOperationMode = obj->getAxisProfileAdapter()->getMotionOperationMode();
   // check if even a axisprofile is connected or we already in requested opMode
   if (targetMode == actualOperationMode)
   {
     // -> correct mode -> reset triggervariable
     MOTION_CORE_TRACE_MESSAGE("Switching to OpMode %s --> done.", motionAxsOperationModeToString(targetMode));
-    ctx.m_switchTriggered = false;
-    obj->getData()->setOpModeSwitchOngoing(false);
     return job::JobResult::STS_OK;
   }
 
@@ -189,8 +223,6 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, Moti
   if (objectStatusFailed(switchResult))
   {
     MOTION_CORE_TRACE_ERROR("Switching to OpMode %s failed with result: 0x0%x", motionAxsOperationModeToString(targetMode), static_cast<std::uint32_t>(switchResult));
-    ctx.m_switchTriggered = false;
-    obj->getData()->setOpModeSwitchOngoing(false);
     return job::JobResult::ERR_NOK;
   }
 
@@ -198,14 +230,20 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, Moti
   if (ctx.m_switchTimeout > timeout)
   {
     MOTION_CORE_TRACE_ERROR("Switching to OpMode %s not possible. Got timeout (%u cycles).", motionAxsOperationModeToString(targetMode), timeout);
-    ctx.m_switchTriggered = false;
-    obj->getData()->setOpModeSwitchOngoing(false);
     return job::JobResult::ERR_TIMEOUT;
   }
 
   // in standstill we do not extrapolate because the actual op mode is possibly still unkown (non-cyclic request)
   // the opmode may have changed after setAndCheckOperationMode, so we have to read it again
-  actualOperationMode = obj->getAxisProfileAdapter()->getMotionOperationMode(); 
+  actualOperationMode = obj->getAxisProfileAdapter()->getMotionOperationMode();
+  return job::JobResult::STS_PENDING;
+}
+
+motion::core::job::JobResult OpModeSwitchHelper::synchronizeIpoDuringOperationModeSwitch(IObjAxs* obj, MotionAxsOperationMode targetMode,
+                                                                                         MotionAxsOperationMode actualOperationMode,
+                                                                                         Context& ctx,
+                                                                                         motion::core::cmd::axs::AxsCmdType axsCmdType)
+{
   if ( actualOperationMode == MotionAxsOperationMode::UNDEFINED ||
        actualOperationMode == MotionAxsOperationMode::PENDING)
   {
@@ -216,8 +254,6 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, Moti
                               motion::core::cmd::axs::axsCmdTypeTostring(axsCmdType),
                               obj->getData()->getIpoVel());
 
-      ctx.m_switchTriggered = false;
-      obj->getData()->setOpModeSwitchOngoing(false);
       return job::JobResult::ERR_NOK;
     }
     // set values to ipo
@@ -227,25 +263,21 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, Moti
     axsData->setIpoVel(0.0);
     axsData->setIpoAcc(0.0);
     axsData->setIpoTrq(axsData->getActualTrq());
-    ctx.m_switchTriggered = true;
+    ctx.m_ipoExtrapolationInitialized = false;
     return job::JobResult::STS_PENDING;
   }
 
-  // extrapolate for ipo position (with initialization in the start cycle)
-  auto switchExtrapolateResult = obj->extrapolateOpModeSwitch(!ctx.m_switchTriggered);
+  // Initialize extrapolation on its first usable mode, independently of when the mode switch started.
+  auto switchExtrapolateResult = obj->extrapolateOpModeSwitch(!ctx.m_ipoExtrapolationInitialized);
   if (objectStatusFailed(switchExtrapolateResult))
   {
     MOTION_CORE_TRACE_ERROR("Switching to OpMode %s extrapolation failed with result: 0x0%x", motionAxsOperationModeToString(targetMode), static_cast<std::uint32_t>(switchExtrapolateResult));
-    ctx.m_switchTriggered = false;
-    obj->getData()->setOpModeSwitchOngoing(false); // Need to check, if this is correct for Torque-Mode, Switch-During-Switch and eStop gets active due to error return.
     return job::JobResult::ERR_NOK;
   }
 
   if (MotionAxsOperationMode::UNDEFINED == targetMode)
   {
     MOTION_CORE_TRACE_ERROR("Switching to OpMode %s not supported", motionAxsOperationModeToString(targetMode));
-    ctx.m_switchTriggered = false;
-    obj->getData()->setOpModeSwitchOngoing(false);
     return job::JobResult::ERR_NOK;
   }
 
@@ -265,9 +297,16 @@ motion::core::job::JobResult OpModeSwitchHelper::opModeSwitch(IObjAxs* obj, Moti
   axsData->setIpoAcc(acceleration);
   axsData->setIpoTrq(torque);
 
-  ctx.m_switchTriggered = true;
+  ctx.m_ipoExtrapolationInitialized = true;
 
   return job::JobResult::STS_PENDING;
+}
+
+void OpModeSwitchHelper::resetOperationModeSwitch(IObjAxs* obj, Context& ctx)
+{
+  ctx.m_switchTriggered = false;
+  ctx.m_ipoExtrapolationInitialized = false;
+  obj->getData()->setOpModeSwitchOngoing(false);
 }
 
 std::uint32_t OpModeSwitchHelper::getDefaultSwitchTimeoutInCycles(double cycleTimeInS)

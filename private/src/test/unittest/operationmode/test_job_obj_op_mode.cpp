@@ -153,6 +153,68 @@ HRESULT TestJobObjOpMode::doOpModeSwitchTests()
 {
   log(L"\n\nTry to do a operation mode switch ...");
 
+  log(L"\nCheck that IPO extrapolation initializes on its first usable mode, independently of when the switch started...");
+  {
+    TestAxisObject handoverAxsObject;
+    TestAxisprofileAdapter handoverAdapter;
+    handoverAxsObject.setAxisProfileAdapter(&handoverAdapter);
+    handoverAxsObject.getData()->setIpoVel(0.0);
+    handoverAdapter.m_returnOpMode = MotionAxsOperationMode::UNDEFINED;
+
+    opmode::OpModeSwitchHelper::Context handoverContext;
+    auto result = opmode::OpModeSwitchHelper::opModeSwitch(
+      &handoverAxsObject, MotionAxsOperationMode::POSITIONING, handoverContext,
+      cmd::axs::AxsCmdType::AXS_CMD_POWER, 10);
+    LOG_TEST_RESULT(result, L"Unknown-mode handover should remain pending.", job::JobResult::STS_PENDING);
+    LOG_TEST_RESULT(handoverAxsObject.getExtrapolationInitCallCount(),
+                    L"Extrapolation should wait until an operation mode is known.", static_cast<std::size_t>(0));
+
+    handoverAdapter.m_returnOpMode = MotionAxsOperationMode::VELOCITY;
+    result = opmode::OpModeSwitchHelper::opModeSwitch(
+      &handoverAxsObject, MotionAxsOperationMode::POSITIONING, handoverContext,
+      cmd::axs::AxsCmdType::AXS_CMD_POWER, 10);
+    LOG_TEST_RESULT(result, L"Known-mode handover should remain pending.", job::JobResult::STS_PENDING);
+    LOG_TEST_RESULT(handoverAxsObject.getExtrapolationInitCallCount(),
+                    L"First usable mode should initialize extrapolation.", static_cast<std::size_t>(1));
+    LOG_TEST_RESULT(handoverAxsObject.getLastExtrapolationInitValue(),
+                    L"First usable mode should initialize extrapolation.", true);
+
+    result = opmode::OpModeSwitchHelper::opModeSwitch(
+      &handoverAxsObject, MotionAxsOperationMode::POSITIONING, handoverContext,
+      cmd::axs::AxsCmdType::AXS_CMD_POWER, 10);
+    LOG_TEST_RESULT(result, L"Ongoing handover should remain pending.", job::JobResult::STS_PENDING);
+    LOG_TEST_RESULT(handoverAxsObject.getExtrapolationInitCallCount(),
+                    L"Ongoing handover should continue extrapolation.", static_cast<std::size_t>(2));
+    LOG_TEST_RESULT(handoverAxsObject.getLastExtrapolationInitValue(),
+                    L"Extrapolation should not reinitialize on later cycles.", false);
+
+    handoverAdapter.m_returnOpMode = MotionAxsOperationMode::PENDING;
+    result = opmode::OpModeSwitchHelper::opModeSwitch(
+      &handoverAxsObject, MotionAxsOperationMode::POSITIONING, handoverContext,
+      cmd::axs::AxsCmdType::AXS_CMD_POWER, 10);
+    LOG_TEST_RESULT(result, L"Pending mode should keep the switch pending.", job::JobResult::STS_PENDING);
+    LOG_TEST_RESULT(handoverContext.m_ipoExtrapolationInitialized,
+                    L"Unknown mode should reset the extrapolation sequence.", false);
+
+    handoverAdapter.m_returnOpMode = MotionAxsOperationMode::VELOCITY;
+    result = opmode::OpModeSwitchHelper::opModeSwitch(
+      &handoverAxsObject, MotionAxsOperationMode::POSITIONING, handoverContext,
+      cmd::axs::AxsCmdType::AXS_CMD_POWER, 10);
+    LOG_TEST_RESULT(result, L"Known mode after pending should remain in progress.", job::JobResult::STS_PENDING);
+    LOG_TEST_RESULT(handoverAxsObject.getExtrapolationInitCallCount(),
+                    L"Returning to a known mode should initialize extrapolation again.", static_cast<std::size_t>(3));
+    LOG_TEST_RESULT(handoverAxsObject.getLastExtrapolationInitValue(),
+                    L"Returning to a known mode should initialize extrapolation again.", true);
+
+    handoverAdapter.m_returnOpMode = MotionAxsOperationMode::POSITIONING;
+    result = opmode::OpModeSwitchHelper::opModeSwitch(
+      &handoverAxsObject, MotionAxsOperationMode::POSITIONING, handoverContext,
+      cmd::axs::AxsCmdType::AXS_CMD_POWER, 10);
+    LOG_TEST_RESULT(result, L"Confirmed target mode should finish the handover.", job::JobResult::STS_OK);
+    LOG_TEST_RESULT(handoverContext.m_ipoExtrapolationInitialized,
+                    L"Completed handover should reset extrapolation state.", false);
+  }
+
   TestAxisObject axsObject;
   TestAxisprofileAdapter axisprofileAdapter;
   axsObject.setAxisProfileAdapter(&axisprofileAdapter);
