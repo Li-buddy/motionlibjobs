@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <algorithm>
 #include <cmath>
 
 #include "motion/kinematics/interface/i_joint_trafo.h"
@@ -18,7 +19,8 @@
 
 #include "motion/base/utility/fpu_helper.h"
 #include "motion/jobs/interface/i_geometry_read.h"
-#include "motion/kinematics/interface/i_joint_trafo.h"
+
+#include "motion/jobs/defines/job_defs.h"
 
 REGISTER_TEST(TestJobObjMCS);
 REGISTER_TEST_TO_GROUP(TestJobObjMCS, JobTest);
@@ -40,10 +42,10 @@ HRESULT TestJobObjMCS::doTest()
   auto jntTrafo = new MockJointTrafoExt();
   jntTrafo->setParamDeclaration({test::MOCK_TEST_VAR_DECLARATION,
                                 {{{"Rot", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
-                                 {{"Lin", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                 {{"Any", "", "", ""}, joint_trafo::RequiredAxisType::ANY},
-                                 {{"Opt", "", "", ""}, joint_trafo::RequiredAxisType::ANY, false}}, });
- 
+                                {{"Lin", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                {{"Any", "", "", ""}, joint_trafo::RequiredAxisType::ANY},
+                                {{"Opt", "", "", ""}, joint_trafo::RequiredAxisType::ANY, false}}, });
+
   // create an object factory and let the joint trafos register themselfs there,
   // after that, we can use the joint trafo "Scara_LinearAxisFlange"
   std::unique_ptr<motion::core::IObjFactory> objFactory;
@@ -56,11 +58,11 @@ HRESULT TestJobObjMCS::doTest()
   auto oriTrafo = new MockJointTrafoExt();
   oriTrafo->setParamDeclaration({test::MOCK_TEST_VAR_DECLARATION,
                                 {{{"Lin1", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                 {{"Lin2", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                 {{"Lin3", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                 {{"Rot1", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
-                                 {{"Rot2", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
-                                 {{"Rot3", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL}}});
+                                {{"Lin2", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                {{"Lin3", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                {{"Rot1", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
+                                {{"Rot2", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
+                                {{"Rot3", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL}}});
   auto capa = test::MOCK_TEST_CAPABILITIES;
   capa[joint_trafo::Capability::ORI_FWD_TYPE_RESULT_ORITYPE] = cmd::OriCap::ORI_1A_Z;
   oriTrafo->setCapabilities(capa);
@@ -72,16 +74,23 @@ HRESULT TestJobObjMCS::doTest()
   auto dummyOriTrafo = new MockJointTrafoExt();
   dummyOriTrafo->setParamDeclaration({test::MOCK_TEST_VAR_DECLARATION,
                                      {{{"Lin1", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                      {{"Lin2", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                      {{"Lin3", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                      {{"Rot1", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
-                                      {{"Rot2", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
-                                      {{"Rot3", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL}}});
+                                     {{"Lin2", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                     {{"Lin3", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                     {{"Rot1", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
+                                     {{"Rot2", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL},
+                                     {{"Rot3", "", "", ""}, joint_trafo::RequiredAxisType::ROTATIONAL}}});
   capa[joint_trafo::Capability::ORI_FWD_TYPE_RESULT_ORITYPE] = cmd::OriCap::ORI_1D_Z;
   dummyOriTrafo->setCapabilities(capa);
   dummyOriTrafo->m_name = "DummyOriTrafo";
   std::unique_ptr<IAmCreatable> dummyOriTrafoPtr(dummyOriTrafo);
   objFactory->registerObj(dummyOriTrafoPtr, ObjFactoryType::AXIS_TRANSFORMATION);
+
+  // create a trafo with expected hints
+  auto hintTrafo = new MockJointTrafoWithHints();
+  hintTrafo->setCapabilities(capa);
+  hintTrafo->m_name = "MockJointTrafoWithHints";
+  std::unique_ptr<IAmCreatable> hintTrafoPtr(hintTrafo);
+  objFactory->registerObj(hintTrafoPtr, ObjFactoryType::AXIS_TRANSFORMATION);
 
   auto trafo = new test::MockJointTrafo();
   trafo->m_trafoType = static_cast<joint_trafo::JntTrafoType>(100);
@@ -91,8 +100,8 @@ HRESULT TestJobObjMCS::doTest()
 
   motion::jobs::ExtDepMgr::getInstance()->setObjFactory(objFactory.get());
 
-  res |= testRegisterFails( false );
-  res |= testRegisterFails( true );
+  res |= testRegisterFails(false);
+  res |= testRegisterFails(true);
   res |= testFails();
   res |= simpleTest();
   res |= trafoTest();
@@ -101,6 +110,10 @@ HRESULT TestJobObjMCS::doTest()
   res |= fallbackTrafoTest();
   res |= cartesianSimpleTrafoTest();
   res |= axisCheckTest();
+  res |= hintsGetPassedToTrafoTest();
+  res |= hintCalculationHandlesJumpsTest();
+  res |= hintCalculationHandlesUnnecessaryHintsTest();
+  res |= hintsGetCalculatedAndPassedTest();
 
   motion::jobs::ExtDepMgr::getInstance()->setObjFactory(nullptr);
   objFactory.reset();
@@ -110,7 +123,7 @@ HRESULT TestJobObjMCS::doTest()
   return res;
 }
 
-HRESULT TestJobObjMCS::testRegisterFails( bool isEternal )
+HRESULT TestJobObjMCS::testRegisterFails(bool isEternal)
 {
   HRESULT res = S_OK;
 
@@ -194,14 +207,14 @@ HRESULT TestJobObjMCS::testRegisterFails( bool isEternal )
     RETURN_TEST_FAILED(ICmdPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &cmdPtr), L"\nCan't register output ICmdPtr");
     IGeometryReadPtr geoIF;
     RETURN_TEST_FAILED(IGeometryReadPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &geoIF), L"\nCan't register output GeoIF");
-    motion::core::OriDir1D oriDir1D;
-    RETURN_TEST_FAILED(motion::core::OriDir1D::registerPublish(&handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS (not really written)", &oriDir1D), L"\nCan't register output OriDir1D");
+    motion::core::OriMode1DJD oriMode1D;
+    RETURN_TEST_FAILED(motion::core::OriMode1DJD::registerPublish(&handler, &job::SectionNameList::g_checkGeo, "TestJobObjMCS (not really written)", &oriMode1D), L"\nCan't register output OriMode1D");
     motion::core::KinPoseCapACSJD kinPoseCapACS;
     RETURN_TEST_FAILED(motion::core::KinPoseCapACSJD::registerPublish(&handler, &job::SectionNameList::g_initPrep, "TestJobObjMCS::trafoTest()", &kinPoseCapACS), L"\nCan't register output kinPoseCapACS");
 
     log(L"\nTry run registerInputs() with only some outputs defined (should return STS_OK)...");
     LOG_TEST_RESULT(jointTrafoJobObj.registerOutputs(&handler), L"Command should return STS_OK.", job::JobResult::STS_OK); // register some JD that is needed for registerInputs
-    LOG_TEST_RESULT(jointTrafoJobObj.registerInputs(&handler), L"Command should return STS_OK.", job::JobResult::STS_OK); 
+    LOG_TEST_RESULT(jointTrafoJobObj.registerInputs(&handler), L"Command should return STS_OK.", job::JobResult::STS_OK);
   }
 
   // register outputs test cases
@@ -239,11 +252,11 @@ HRESULT TestJobObjMCS::simpleTest()
   job::JobObjMCS jointTrafoJobObj;
 
   log(L"\nTry run setJobData() with nullptr should always return ERR_INVALID_PARAMETER...");
-  RETURN_TEST_RESULT( jointTrafoJobObj.setJobData(nullptr), L"Command should return ERR_INVALID_PARAMETER.", job::JobResult::ERR_INVALID_PARAMETER );
+  RETURN_TEST_RESULT(jointTrafoJobObj.setJobData(nullptr), L"Command should return ERR_INVALID_PARAMETER.", job::JobResult::ERR_INVALID_PARAMETER);
 
-  log( L"\nTry run createNew()..." );
-  auto dummy = jointTrafoJobObj.createNew( );
-  LOG_TEST_RESULT_SET_PTR( dummy, L"\nExpected set pointer!" );
+  log(L"\nTry run createNew()...");
+  auto dummy = jointTrafoJobObj.createNew();
+  LOG_TEST_RESULT_SET_PTR(dummy, L"\nExpected set pointer!");
   delete dummy;
 
   log(L"\nTry run getID()...");
@@ -295,7 +308,7 @@ HRESULT TestJobObjMCS::trafoTest()
   const double Z_REF_Z = 0.0;
   test::MockObjMaster::MockSlaveData slaveData[motion::core::MAX_AXES_PER_KIN] = {{"R1_Axis", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
                                                                                   {"R2_Axis", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
-                                                                                  {"Z_Axis",  motion::core::KinAxsDir::NEGATIVE, ::motion::core::cfg::AxsType::LINEAR, true},
+                                                                                  {"Z_Axis", motion::core::KinAxsDir::NEGATIVE, ::motion::core::cfg::AxsType::LINEAR, true},
                                                                                   {"ROri_Axis", motion::core::KinAxsDir::NEGATIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true}};
   test::MockKinObject kinObj;
   kinObj.m_master.setSlaveData(slaveData);
@@ -325,8 +338,14 @@ HRESULT TestJobObjMCS::trafoTest()
   KinematicsPos work(basePos);
   JointTrafoCapabilities jtCapa;
   motion::core::ICmdPtr cmdPtr;
+  test::MockCmdKin mockCmdKin {};
+  cmdPtr.set(static_cast<motion::core::cmd::ICmd*>(&mockCmdKin));
   IGeometryReadPtr geoIF;
-  motion::core::OriDir1D oriDir1D {};
+  test::MockGeometryRead mockGeoRead {};
+  mockGeoRead.setKinPoseInfo({.m_oriCap = motion::core::cmd::OriCap::ORI_1D_Z});
+  geoIF.set(static_cast<motion::core::job::IGeometryRead*>(&mockGeoRead));
+
+  motion::core::OriMode1DJD oriMode1D {};
   motion::core::KinCapabilities kinCapa {};
   motion::core::KinPoseCapACSJD kinPoseCapACS {{cmd::PosCap::NO_POS, cmd::OriCap::NO_ORI, {cmd::AxisInfo::ROT_AXIS, cmd::AxisInfo::ROT_AXIS, cmd::AxisInfo::LIN_AXIS, cmd::AxisInfo::ROT_AXIS, cmd::AxisInfo::ROT_AXIS, }}};
 
@@ -341,7 +360,7 @@ HRESULT TestJobObjMCS::trafoTest()
   RETURN_TEST_RESULT_S(JointTrafoCapabilities::registerPublishMutable(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", jtCapa), L"\nCan't register output JointTrafoCapabilities", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(ICmdPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &cmdPtr), L"\nCan't register output ICmdPtr", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(IGeometryReadPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &geoIF), L"\nCan't register output GeoIF", job::JobResult::STS_OK);
-  RETURN_TEST_RESULT_S(motion::core::OriDir1D::registerPublish(&handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS (not really written)", &oriDir1D), L"\nCan't register output OriDir1D", job::JobResult::STS_OK);
+  RETURN_TEST_RESULT_S(motion::core::OriMode1DJD::registerPublish(&handler, &job::SectionNameList::g_checkGeo, "TestJobObjMCS (not really written)", &oriMode1D), L"\nCan't register output OriMode1D", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(motion::core::KinCapabilities::registerPublish(&handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS::trafoTest()", &kinCapa), L"\nCan't register output KinCapabilities", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(motion::core::KinPoseCapACSJD::registerPublish(&handler, &job::SectionNameList::g_initPrep, "TestJobObjMCS::trafoTest()", &kinPoseCapACS), L"\nCan't register output kinPoseCapACS", job::JobResult::STS_OK);
 
@@ -362,7 +381,7 @@ HRESULT TestJobObjMCS::trafoTest()
     LOG_TEST_RESULT(kinPoseCapWCS->get().m_oriCap, L"\nWrong OriCap for WCS.", cmd::OriCap::ORI_1D_Z);
     LOG_TEST_RESULT(kinPoseCapMCS->get().m_posCap, L"\nWrong PosCap for MCS.", cmd::PosCap::POS_3D);
     LOG_TEST_RESULT(kinPoseCapMCS->get().m_oriCap, L"\nWrong OriCap for MCS.", cmd::OriCap::ORI_1D_Z);
-    cmd::AxisInfo axsCapExp[MAX_AXES_PER_KIN] {cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::ROT_AXIS,};
+    cmd::AxisInfo axsCapExp[MAX_AXES_PER_KIN] {cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::TRAFO_MEMBER, cmd::AxisInfo::ROT_AXIS, };
     for (std::uint32_t i = 0; i < MAX_AXES_PER_KIN; ++i)
     {
       LOG_TEST_RESULT(kinPoseCapWCS->get().m_axsCap[i], L"\nWrong AxsCap for WCS.", axsCapExp[i]);
@@ -425,7 +444,7 @@ HRESULT TestJobObjMCS::trafoTest()
 
   log(L"\nTry run a geometry list with the result of the backward trafo...");
   job::JobList geoList;
-  const KinematicsPos* geoJobListResult{};
+  const KinematicsPos* geoJobListResult {};
   LOG_TEST_RESULT(jointTrafoJobObj.addJobsToJoblist(&geoList, job::JobListTypes::JOB_JOBLISTTYPE_GEOMETRY), L"jobs should be added to geometry job list.", job::JobResult::STS_OK);
   RETURN_TEST_FAILED(KinematicsPos::readWhenAvailable(&handler, &job::SectionNameList::g_geometryOutput, job::SectionMatchMode::MATCH_SECTION_BEFORE, geoJobListResult), L"\nCan't register to output of geometry job list");
   LOG_TEST_RESULT(geoList.runAllJobs(), L"\nExpected success from running job list!", job::JobResult::STS_OK);
@@ -458,7 +477,7 @@ HRESULT TestJobObjMCS::trafoTest()
     const std::vector<double> EXPECTED_MCS_POS {0.2, 0.1, Z_PCS_POS};
     KinematicsPos inputWcs(basePosWcs);
     KinematicsPos workWcs(basePosWcs);
-    AddDataForTrafoJobListJD addData(USE_ACTIVE_CAPABILITY); // use given active capability
+    AddDataForTrafoJobListJD addData(job::AdditionalDataForTrafoJobList {USE_ACTIVE_CAPABILITY}); // use given active capability
 
     // write inputs
     kinCapa.getRef().m_posCap = cmd::PosCap::POS_3D;
@@ -504,10 +523,10 @@ HRESULT TestJobObjMCS::trafoTest()
   double checkPos[3] {0.1, 0.0, 97.0};
   double resultPos[3] {joints.get()[2].m_pos.x(), joints.get()[2].m_pos.y(), joints.get()[2].m_pos.z()};
   LOG_TEST_RESULT_FLT_ARRY(checkPos, L"got wrong resulting position!", resultPos, 3, STD_EPS);
-  
+
   log(L"\nTry run getPointOfWorkIndex()...");
   LOG_TEST_RESULT_FLT(jointTrafoJobObj.getPointOfWorkIndex(), L"Wrong point of work index!", 0, 0.0);
- 
+
   log(L"\nTry run getAllJointTrafoCapabilities()...");
   ::motion::core::joint_trafo::AllCapabilities allCapa;
   jointTrafoJobObj.getAllJointTrafoCapabilities(allCapa);
@@ -563,7 +582,7 @@ HRESULT TestJobObjMCS::axisOriTrafoTest()
   const std::map<std::string, std::uint32_t> AXS_ASSIGN {{"Lin1", 0}, {"Lin2", 1}, {"Lin3", 2}, {"Rot1", 3}, {"Rot2", 4}, {"Rot3", 5}};
   joint_trafo::ParamValues param {ALL_PARAMS, AXS_ASSIGN};
   mcsContainer.getRef().m_parameters = &param;
-  
+
   mcsContainer.getRef().m_setName = "MyMCSSet";
   motion::core::cmd::KinPose basePos;
   basePos.m_pose.m_pos = {0.1, 0.2, 0.3};
@@ -578,7 +597,9 @@ HRESULT TestJobObjMCS::axisOriTrafoTest()
   JointTrafoCapabilities jtCapa;
   motion::core::ICmdPtr cmdPtr;
   IGeometryReadPtr geoIF;
-  motion::core::OriDir1D oriDir1D {};
+  test::MockGeometryRead mockGeoRead {};
+  geoIF.set(static_cast<motion::core::job::IGeometryRead*>(&mockGeoRead));
+  motion::core::OriMode1DJD oriMode1D {};
   motion::core::KinPoseCapACSJD kinPoseCapACS {};
   motion::core::KinPoseCapMCSJD kinPoseCapMCS {};
   motion::core::KinPoseCapWCSJD kinPoseCapWCS {};
@@ -595,7 +616,7 @@ HRESULT TestJobObjMCS::axisOriTrafoTest()
   RETURN_TEST_RESULT_S(JointTrafoCapabilities::registerPublishMutable(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", jtCapa), L"\nCan't register output JointTrafoCapabilities", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(ICmdPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &cmdPtr), L"\nCan't register output ICmdPtr", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(IGeometryReadPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &geoIF), L"\nCan't register output GeoIF", job::JobResult::STS_OK);
-  RETURN_TEST_RESULT_S(motion::core::OriDir1D::registerPublish(&handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS (not really written)", &oriDir1D), L"\nCan't register output OriDir1D", job::JobResult::STS_OK);
+  RETURN_TEST_RESULT_S(motion::core::OriMode1DJD::registerPublish(&handler, &job::SectionNameList::g_checkGeo, "TestJobObjMCS (not really written)", &oriMode1D), L"\nCan't register output OriMode1D", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(motion::core::KinPoseCapACSJD::registerPublish(&handler, &job::SectionNameList::g_initPrep, "TestJobObjMCS (not really written)", &kinPoseCapACS), L"\nCan't register output kinPoseCapACS", job::JobResult::STS_OK);
   // do register some JD from BASE POW:
   RETURN_TEST_RESULT_S(motion::core::KinPoseCapMCSJD::registerPublishMutable(&handler, &job::SectionNameList::g_initJointTrafo, "Can't set KinPoseCapMCSJD", kinPoseCapMCS), L"\nCan't register output KinPoseCapMCSJD", job::JobResult::STS_OK);
@@ -638,7 +659,7 @@ HRESULT TestJobObjMCS::axisOriTrafoTest()
   LOG_TEST_RESULT(jointTrafoJobObj.addJobsToJoblist(&bwdTrafo, job::JobListTypes::JOB_JOBLISTTYPE_BWDTRAFO), L"jobs should be added to backward trafo section.", job::JobResult::STS_OK);
   LOG_TEST_RESULT(bwdTrafo.runAllJobs(context), L"\nExprected success from running job list!", job::JobResult::STS_OK);
   log(L"\nCheck the calculated ACS position...");
- LOG_TEST_RESULT_FLT_ARRY(work.get().m_axes, L"\nUnexpected ACS position!", EXPECTED_ACS_POS.data(), EXPECTED_ACS_POS.size(), STD_EPS);
+  LOG_TEST_RESULT_FLT_ARRY(work.get().m_axes, L"\nUnexpected ACS position!", EXPECTED_ACS_POS.data(), EXPECTED_ACS_POS.size(), STD_EPS);
   basePos.m_pose.m_pos = {0.1, 0.2, 0.3};
   basePos.m_pose.m_ori = {cos(45 * motion::core::math::DEG_TO_RAD), 0, 0, sin(45 * motion::core::math::DEG_TO_RAD)};
   log(L"\nTry run a forward transformation job list with the result of the backward trafo...");
@@ -712,7 +733,9 @@ HRESULT TestJobObjMCS::dummyOriTrafoTest()
   JointTrafoCapabilities jtCapa;
   motion::core::ICmdPtr cmdPtr;
   IGeometryReadPtr geoIF;
-  motion::core::OriDir1D oriDir1D {};
+  test::MockGeometryRead mockGeoRead {};
+  geoIF.set(static_cast<motion::core::job::IGeometryRead*>(&mockGeoRead));
+  motion::core::OriMode1DJD oriMode1D {};
   motion::core::KinPoseCapACSJD kinPoseCapACS {};
   motion::core::KinPoseCapMCSJD kinPoseCapMCS {};
   motion::core::KinPoseCapWCSJD kinPoseCapWCS {};
@@ -734,7 +757,7 @@ HRESULT TestJobObjMCS::dummyOriTrafoTest()
   RETURN_TEST_RESULT_S(motion::core::KinPoseCapMCSJD::registerPublishMutable(&handler, &job::SectionNameList::g_initJointTrafo, "Can't set KinPoseCapMCSJD", kinPoseCapMCS), L"\nCan't register output KinPoseCapMCSJD", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(motion::core::KinPoseCapWCSJD::registerPublishMutable(&handler, &job::SectionNameList::g_initJointTrafo, "Can't set KinPoseCapWCSJD", kinPoseCapWCS), L"\nCan't register output KinPoseCapWCSJD", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(motion::core::ForbidWCSCommandingJD::registerPublishMutable(&handler, &job::SectionNameList::g_initJointTrafo, "Can't set ForbidWCSCommandingJD", forbidWCSCmd), L"\nCan't register output ForbidWCSCommandingJD", job::JobResult::STS_OK);
-  RETURN_TEST_RESULT_S(motion::core::OriDir1D::registerPublish(&handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS (not really written)", &oriDir1D), L"\nCan't register output OriDir1D", job::JobResult::STS_OK);
+  RETURN_TEST_RESULT_S(motion::core::OriMode1DJD::registerPublish(&handler, &job::SectionNameList::g_checkGeo, "TestJobObjMCS (not really written)", &oriMode1D), L"\nCan't register output OriMode1D", job::JobResult::STS_OK);
 
   RETURN_TEST_RESULT_S(jointTrafoJobObj.registerOutputs(&handler), L"Command should return STS_OK.", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(jointTrafoJobObj.registerInputs(&handler), L"Command should return STS_OK.", job::JobResult::STS_OK);
@@ -848,8 +871,13 @@ HRESULT TestJobObjMCS::fallbackTrafoTest()
   KinematicsPos work(basePos);
   JointTrafoCapabilities jtCapa;
   motion::core::ICmdPtr cmdPtr;
+  test::MockCmdKin mockCmdKin {};
+  cmdPtr.set(static_cast<motion::core::cmd::ICmd*>(&mockCmdKin));
   IGeometryReadPtr geoIF;
-  motion::core::OriDir1D oriDir1D {};
+  test::MockGeometryRead mockGeoRead {};
+  mockGeoRead.setKinPoseInfo({.m_oriCap = motion::core::cmd::OriCap::ORI_1D_Z});
+  geoIF.set(static_cast<motion::core::job::IGeometryRead*>(&mockGeoRead));
+  motion::core::OriMode1DJD oriMode1D {};
   motion::core::KinPoseCapACSJD kinPoseCapACS {};
   mcsContainer.getRef().m_pointOfWork = joint_trafo::JntTrafoType::BASE;
   mcsContainer.getRef().m_setName = "MyMCSSet";
@@ -865,7 +893,7 @@ HRESULT TestJobObjMCS::fallbackTrafoTest()
   RETURN_TEST_RESULT_S(JointTrafoCapabilities::registerPublishMutable(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", jtCapa), L"\nCan't register output JointTrafoCapabilities", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(ICmdPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &cmdPtr), L"\nCan't register output ICmdPtr", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(IGeometryReadPtr::registerPublish(&handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &geoIF), L"\nCan't register output GeoIF", job::JobResult::STS_OK);
-  RETURN_TEST_RESULT_S(motion::core::OriDir1D::registerPublish(&handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS (not really written)", &oriDir1D), L"\nCan't register output OriDir1D", job::JobResult::STS_OK);
+  RETURN_TEST_RESULT_S(motion::core::OriMode1DJD::registerPublish(&handler, &job::SectionNameList::g_checkGeo, "TestJobObjMCS (not really written)", &oriMode1D), L"\nCan't register output OriMode1D", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_S(motion::core::KinPoseCapACSJD::registerPublish(&handler, &job::SectionNameList::g_initPrep, "TestJobObjMCS::trafoTest()", &kinPoseCapACS), L"\nCan't register output kinPoseCapACS", job::JobResult::STS_OK);
 
   RETURN_TEST_RESULT_S(jointTrafoJobObj.registerOutputs(&handler), L"Command should return STS_OK.", job::JobResult::STS_OK);
@@ -1097,10 +1125,10 @@ HRESULT TestJobObjMCS::axisCheckTest()
   auto env = std::make_unique<TestEnv>();
 
   env->m_jntTrafo.setParamDeclaration({test::MOCK_TEST_VAR_DECLARATION,
-                               {{{"Rot", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                {{"Lin", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
-                                {{"Any", "", "", ""}, joint_trafo::RequiredAxisType::ANY},
-                                {{"Opt", "", "", ""}, joint_trafo::RequiredAxisType::ANY, false} },});
+                                      {{{"Rot", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                      {{"Lin", "", "", ""}, joint_trafo::RequiredAxisType::LINEAR},
+                                      {{"Any", "", "", ""}, joint_trafo::RequiredAxisType::ANY},
+                                      {{"Opt", "", "", ""}, joint_trafo::RequiredAxisType::ANY, false}}, });
 
   test::MockObjMaster::MockSlaveData slaveData[motion::core::MAX_AXES_PER_KIN] = {{"A", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
                                                                                   {"B", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::LINEAR, true},
@@ -1109,7 +1137,7 @@ HRESULT TestJobObjMCS::axisCheckTest()
   env->m_kinObj.m_master.setSlaveData(slaveData);
   env->m_mcsContainer.getRef().m_trafoName = "MockAxisTrafo";
   env->m_mcsContainer.getRef().m_parameters = &env->m_param;
-  env->m_oriDir1D.set(cmd::AddAttributes::POS_ROT_DIR);
+  env->m_oriMode1D.set(cmd::OriMode::POS_DIR);
   env->m_simulateBaseInits = true;
 
   RETURN_TEST_RESULT_S(env->init(this), L"\nTest environment initialization failed!", S_OK);
@@ -1232,6 +1260,189 @@ HRESULT TestJobObjMCS::axisCheckTest()
   return S_OK;
 }
 
+HRESULT TestJobObjMCS::hintsGetPassedToTrafoTest()
+{
+  log(L"\n\n<u>Hints get passed to trafo test:</u>");
+
+  // initialize environment
+  auto env = std::make_unique<TestEnv>();
+  test::MockObjMaster::MockSlaveData slaveData[motion::core::MAX_AXES_PER_KIN] = {{"A", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"B", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"C", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true}};
+  env->m_kinObj.m_master.setSlaveData(slaveData);
+  env->m_mcsContainer.getRef().m_trafoName = "MockJointTrafoWithHints";
+  env->m_mcsContainer.getRef().m_parameters = &env->m_param;
+  env->m_param = {{}, {{"R1", 0}, {"R2", 1}, {"R3", 2}}};
+  RETURN_TEST_RESULT_S(env->init(this), L"\nTest environment initialization failed!", S_OK);
+
+  // create some arbitrary hints and set them as expected hints in the mock trafo
+  job::TrafoHints hints;
+  for (std::uint32_t i = 0; i < MAX_AXES_PER_KIN; i++)
+  {
+    if (i % 2U == 0U)
+    {
+      hints.m_values[i] = i;
+      hints.m_hintValid[i] = true;
+    }
+  }
+  LOG_TEST_RESULT_ANY(std::any_of(std::begin(hints.m_hintValid), std::end(hints.m_hintValid), [] (const bool valid){ return valid; }), L"\nSome hints should be set");
+  setExpectedTrafoHints(hints);
+
+  // create context for backward trafo, including the hints
+  motion::core::cmd::KinPose basePos;
+  basePos.m_pose.m_pos = {0, 0, 0};
+  basePos.m_pose.m_ori = {1, 0, 0, 0};
+  KinematicsPos input(basePos);
+  KinematicsPos work(basePos);
+  job::AdditionalDataForTrafoJobList addData = {.m_hints = hints};
+  AddDataForTrafoJobListJD addDataJD(addData);
+  job::JobListContext context;
+  context.m_input = &input;
+  context.m_work = &work;
+  context.m_addData = &addDataJD;
+
+  log(L"\nRun preparation...");
+  LOG_TEST_RESULT(env->m_prepareJobList.runAllJobs(), L"\nExpected success from running preparation job list", job::JobResult::STS_OK);
+  log(L"\nTry run a backward transformation job list...");
+  job::JobListReentrant bwdTrafo;
+  LOG_TEST_RESULT(env->m_jointTrafoJobObj.addJobsToJoblist(&bwdTrafo, job::JobListTypes::JOB_JOBLISTTYPE_BWDTRAFO), L"jobs should be added to backward trafo section.", job::JobResult::STS_OK);
+  LOG_TEST_RESULT(bwdTrafo.runAllJobs(context), L"\nExpected success from running job list, i.e. the hints arrive in the bwdTrafo correctly!", job::JobResult::STS_OK);
+
+  return S_OK;
+}
+
+HRESULT TestJobObjMCS::hintCalculationHandlesJumpsTest()
+{
+  log(L"\n\n<u>Preparation hint calculation handles jumps test:</u>");
+
+  // initialize environment
+  auto env = std::make_unique<TestEnv>();
+  test::MockObjMaster::MockSlaveData slaveData[motion::core::MAX_AXES_PER_KIN] = {{"A", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"B", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"C", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true}};
+  env->m_kinObj.m_master.setSlaveData(slaveData);
+  env->m_mcsContainer.getRef().m_trafoName = "MockJointTrafoWithHints";
+  env->m_mcsContainer.getRef().m_parameters = &env->m_param;
+  env->m_param = {{}, {{"R1", 0}, {"R2", 1}, {"R3", 2}}};
+  RETURN_TEST_RESULT_S(env->init(this), L"\nTest environment initialization failed!", S_OK);
+
+  cmd::KinPoseInfo kinPoseInfo {};
+  kinPoseInfo.m_oriCap = cmd::OriCap::ORI_1D_Z;
+  kinPoseInfo.m_axisInfo[0] = cmd::AxisInfo::TRAFO_MEMBER;
+  env->m_mockGeoRead.setKinPoseInfo(kinPoseInfo);
+  env->m_mockGeoRead.m_startPose.m_axes[0] = 0.0;
+  env->m_mockGeoRead.m_idmPose.m_axes[0] = 10.0;
+  env->m_mockGeoRead.m_endPose.m_axes[0] = 20.0;
+  env->m_cmd.m_startPose = env->m_mockGeoRead.m_startPose;
+  env->m_cmd.m_endPose = env->m_mockGeoRead.m_endPose;
+  env->m_cmd.m_wiggleAxis = 0;
+  env->m_cmd.m_letHintsInfluenceEndPose = true;
+  env->m_cmd.m_letHintsCreateJumpOnStartPose = true;
+  env->m_oriMode1D.set(cmd::OriMode::POS_DIR);
+
+  log(L"\nRun preparation...");
+  LOG_TEST_RESULT(env->m_prepareJobList.runAllJobs(), L"\nExpected trafo unreachable from running preparation job list", job::JobResult::ERR_TRAFO_UNREACHABLE);
+  LOG_TEST_RESULT(env->m_kinObj.getDiagnosis()->getMainDiagCode(), L"\nUnexpected main diagnosis!", MAIN_DIAG_MOTION_CORE_F2_CMDOPT_MCS);
+  LOG_TEST_RESULT(env->m_kinObj.getDiagnosis()->getDetailedDiagCode(), L"\nUnexpected detail diagnosis!", DETAILED_DIAG_JOINT_TRAFO_ORIDIR_IMPLIES_JUMP);
+
+  return S_OK;
+}
+
+HRESULT TestJobObjMCS::hintCalculationHandlesUnnecessaryHintsTest()
+{
+  log(L"\n\n<u>Preparation hint calculation handles unnecessary hints test:</u>");
+
+  // initialize environment
+  auto env = std::make_unique<TestEnv>();
+  test::MockObjMaster::MockSlaveData slaveData[motion::core::MAX_AXES_PER_KIN] = {{"A", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"B", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"C", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true}};
+  env->m_kinObj.m_master.setSlaveData(slaveData);
+  env->m_mcsContainer.getRef().m_trafoName = "MockJointTrafoWithHints";
+  env->m_mcsContainer.getRef().m_parameters = &env->m_param;
+  env->m_param = {{}, {{"R1", 0}, {"R2", 1}, {"R3", 2}}};
+  RETURN_TEST_RESULT_S(env->init(this), L"\nTest environment initialization failed!", S_OK);
+
+  cmd::KinPoseInfo kinPoseInfo {};
+  kinPoseInfo.m_oriCap = cmd::OriCap::ORI_1D_Z;
+  kinPoseInfo.m_axisInfo[0] = cmd::AxisInfo::TRAFO_MEMBER;
+  env->m_mockGeoRead.setKinPoseInfo(kinPoseInfo);
+  env->m_mockGeoRead.m_startPose.m_axes[0] = 0.0;
+  env->m_mockGeoRead.m_idmPose.m_axes[0] = 10.0;
+  env->m_mockGeoRead.m_endPose.m_axes[0] = 20.0;
+  env->m_cmd.m_startPose = env->m_mockGeoRead.m_startPose;
+  env->m_cmd.m_endPose = env->m_mockGeoRead.m_endPose;
+  env->m_cmd.m_wiggleAxis = 0;
+  env->m_cmd.m_letHintsInfluenceEndPose = false;
+  env->m_cmd.m_letHintsCreateJumpOnStartPose = true;
+  env->m_oriMode1D.set(cmd::OriMode::POS_DIR);
+
+  log(L"\nRun preparation...");
+  LOG_TEST_RESULT(env->m_prepareJobList.runAllJobs(), L"\nExpected success from running preparation job list", job::JobResult::STS_OK);
+
+  return S_OK;
+}
+
+HRESULT TestJobObjMCS::hintsGetCalculatedAndPassedTest()
+{
+  log(L"\n\n<u>Preparation hint calculation calculates and passes hints test:</u>");
+
+  // initialize environment
+  auto env = std::make_unique<TestEnv>();
+  test::MockObjMaster::MockSlaveData slaveData[motion::core::MAX_AXES_PER_KIN] = {{"A", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"B", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true},
+                                                                                  {"C", motion::core::KinAxsDir::POSITIVE, ::motion::core::cfg::AxsType::ROTATIONAL, true}};
+  env->m_kinObj.m_master.setSlaveData(slaveData);
+  env->m_mcsContainer.getRef().m_trafoName = "MockJointTrafoWithHints";
+  env->m_mcsContainer.getRef().m_parameters = &env->m_param;
+  env->m_param = {{}, {{"R1", 0}, {"R2", 1}, {"R3", 2}}};
+  RETURN_TEST_RESULT_S(env->init(this), L"\nTest environment initialization failed!", S_OK);
+
+  cmd::KinPoseInfo kinPoseInfo {};
+  kinPoseInfo.m_oriCap = cmd::OriCap::ORI_1D_Z;
+  kinPoseInfo.m_axisInfo[0] = cmd::AxisInfo::TRAFO_MEMBER;
+  env->m_mockGeoRead.setKinPoseInfo(kinPoseInfo);
+  env->m_mockGeoRead.m_startPose.m_axes[0] = 0.0;
+  env->m_mockGeoRead.m_idmPose.m_axes[0] = 10.0;
+  env->m_mockGeoRead.m_endPose.m_axes[0] = 20.0;
+  env->m_cmd.m_startPose = env->m_mockGeoRead.m_startPose;
+  env->m_cmd.m_endPose = env->m_mockGeoRead.m_endPose;
+  env->m_cmd.m_wiggleAxis = 0;
+  env->m_cmd.m_letHintsInfluenceEndPose = true;
+  env->m_cmd.m_letHintsCreateJumpOnStartPose = false;
+  env->m_oriMode1D.set(cmd::OriMode::POS_DIR);
+
+  // create hints that we expect the JobObjMcs to calculate as default hints and set them as expected hints in the mock trafo
+  job::TrafoHints hints {} ;
+  hints.m_values[0] = 10;
+  hints.m_hintValid[0] = true;
+
+  setExpectedTrafoHints(hints);
+
+  // create context for backward trafo
+  motion::core::cmd::KinPose basePos;
+  basePos.m_pose.m_pos = {0, 0, 0};
+  basePos.m_pose.m_ori = {1, 0, 0, 0};
+  KinematicsPos input(basePos);
+  KinematicsPos work(basePos);
+  job::AdditionalDataForTrafoJobList addData { }; // no hints -> bwdTrafo job list should use default hints
+  AddDataForTrafoJobListJD addDataJD(addData);
+  job::JobListContext context;
+  context.m_input = &input;
+  context.m_work = &work;
+  context.m_addData = &addDataJD;
+
+  log(L"\nRun preparation...");
+  LOG_TEST_RESULT(env->m_prepareJobList.runAllJobs(), L"\nExpected success from running preparation job list", job::JobResult::STS_OK);
+
+  log(L"\nTry run a backward transformation job list...");
+  job::JobListReentrant bwdTrafo;
+  LOG_TEST_RESULT(env->m_jointTrafoJobObj.addJobsToJoblist(&bwdTrafo, job::JobListTypes::JOB_JOBLISTTYPE_BWDTRAFO), L"jobs should be added to backward trafo section.", job::JobResult::STS_OK);
+  LOG_TEST_RESULT(bwdTrafo.runAllJobs(context), L"\nExpected success from running job list, i.e. the hints arrive in the bwdTrafo correctly!", job::JobResult::STS_OK);
+
+  return S_OK;
+}
+
 bool TestJobObjMCS::checkPosResultsSimpleTrafo(const cmd::KinPose* /*checkData*/, const cmd::KinPose* /*expectedData*/)
 {
   //// check position, axis info of first three axis
@@ -1318,6 +1529,20 @@ void TestJobObjMCS::activateXYZAxs(int /*xyz*/, cmd::KinPose* /*kinPosData*/, Ki
   return;
 }
 
+void TestJobObjMCS::setExpectedTrafoHints(job::TrafoHints hints) const
+{
+  auto objFactory = motion::jobs::ExtDepMgr::getInstance()->getObjFactory();
+  const IAmCreatable* obj;
+  LOG_TEST_RESULT_S(objFactory->getConstObj("MockJointTrafoWithHints", ObjFactoryType::AXIS_TRANSFORMATION, obj), L"\nCant find mockup trafo in ObjectFactory! System will crash...", ObjFactoryResult::STS_OK);
+  const_cast<MockJointTrafoWithHints*>(static_cast<const MockJointTrafoWithHints*>(obj))->setHints(hints);      // note, that this is bad style, but required to set values in the object, that is owned by the object factory
+}
+
+void TestJobObjMCS::setExpectedActiveTrafoHints(TestEnv& env, job::TrafoHints hints) const
+{
+  auto& trafo = env.m_kinObj.getData()->getActiveJointTrafoData().m_jointTrafo[static_cast<std::size_t>(joint_trafo::JntTrafoType::BASE)];
+  static_cast<MockJointTrafoWithHints*>(trafo.get())->setHints(hints);
+}
+
 test::MockJointTrafo* TestJobObjMCS::getTestTrafoPtr() const
 {
   auto objFactory = motion::jobs::ExtDepMgr::getInstance()->getObjFactory();
@@ -1349,7 +1574,7 @@ HRESULT TestJobObjMCS::TestEnv::init(xTST_Test* test)
   RETURN_TEST_RESULT_BASE_S(test, JointTrafoCapabilities::registerPublishMutable(&m_handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", m_jtCapa), L"\nCan't register output JointTrafoCapabilities", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_BASE_S(test, ICmdPtr::registerPublish(&m_handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &m_cmdPtr), L"\nCan't register output ICmdPtr", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_BASE_S(test, IGeometryReadPtr::registerPublish(&m_handler, &job::SectionNameList::g_cmdData, "TestJobObjMCS (not really written)", &m_geoIF), L"\nCan't register output GeoIF", job::JobResult::STS_OK);
-  RETURN_TEST_RESULT_BASE_S(test, motion::core::OriDir1D::registerPublish(&m_handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjMCS (not really written)", &m_oriDir1D), L"\nCan't register output OriDir1D", job::JobResult::STS_OK);
+  RETURN_TEST_RESULT_BASE_S(test, motion::core::OriMode1DJD::registerPublish(&m_handler, &job::SectionNameList::g_checkGeo, "TestJobObjMCS::hintCalculationHandlesJumpsTest()", &m_oriMode1D), L"\nCan't register output OriMode1D", job::JobResult::STS_OK);
   RETURN_TEST_RESULT_BASE_S(test, motion::core::KinPoseCapACSJD::registerPublish(&m_handler, &job::SectionNameList::g_initPrep, "TestJobObjMCS (not really written)", &m_kinPoseCapACS), L"\nCan't register output kinPoseCapACS", job::JobResult::STS_OK);
   if (m_simulateBaseInits)
   {

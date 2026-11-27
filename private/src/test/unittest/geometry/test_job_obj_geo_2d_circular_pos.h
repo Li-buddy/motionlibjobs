@@ -75,7 +75,7 @@ private: // types
   /// @brief structure for test cases with given radius
   struct TestCasesRadius
   {
-    const wchar_t* m_name;                                   ///< Name of the test case
+    const wchar_t* m_name {};                                ///< Name of the test case
     motion::core::cmd::kin::KinCmdType m_cmdType {};         ///< Input: type of the cmd (CW or CCW)
     double m_startPos[motion::core::MAX_POS_CRDS] {};        ///< Input: via Itf start position of the command
     double m_endPos[motion::core::MAX_POS_CRDS] {};          ///< Input: via Itf end position of the command
@@ -92,7 +92,7 @@ private: // types
   /// @brief structure for test cases with given center point
   struct TestCasesCenterPoint
   {
-    const wchar_t* m_name;                                   ///< Name of the test case
+    const wchar_t* m_name {};                                ///< Name of the test case
     motion::core::cmd::kin::KinCmdType m_cmdType {};         ///< Input: type of the cmd (CW or CCW)
     double m_startPos[motion::core::MAX_POS_CRDS] {};        ///< Input: via Itf start position of the command
     double m_endPos[motion::core::MAX_POS_CRDS] {};          ///< Input: via Itf end position of the command
@@ -110,7 +110,7 @@ private: // types
   /// @brief structure for test cases to check invalid parameters
   struct TestCasesInvalidData
   {
-    const wchar_t* m_name;                                                      ///< Name of the test case
+    const wchar_t* m_name {};                                                     ///< Name of the test case
     motion::core::cmd::kin::KinCmdType m_cmdType {};                            ///< Input: type of the cmd (CW or CCW)
     double m_startPos[motion::core::MAX_POS_CRDS] {};                           ///< Input: via Itf start position of the command
     double m_endPos[motion::core::MAX_POS_CRDS] {};                             ///< Input: via Itf end position of the command
@@ -124,7 +124,7 @@ private: // types
   /// @brief structure for test cases to check generated safe zone lines
   struct TestCasesSafeZoneLines
   {
-    const wchar_t* m_name;                                   ///< Name of the test case
+    const wchar_t* m_name {};                                ///< Name of the test case
     motion::core::cmd::kin::KinCmdType m_cmdType {};         ///< Input: type of the cmd (CW or CCW)
     double m_startPos[motion::core::MAX_POS_CRDS] {};        ///< Input: via Itf start position of the command
     double m_endPos[motion::core::MAX_POS_CRDS] {};          ///< Input: via Itf end position of the command
@@ -162,6 +162,10 @@ private: // methods
   /// @brief Test circle with 2D kinematics.
   /// @return S_OK, when the test was successful.
   HRESULT run2DTestCases();
+
+  /// @brief Test insert circle.
+  /// @return S_OK, when the test was successful.
+  HRESULT runInsertCircleTestCases();
 
   /// @brief Test for check of the calculated lines for safe zone check.
   /// @return S_OK, when the test was successful.

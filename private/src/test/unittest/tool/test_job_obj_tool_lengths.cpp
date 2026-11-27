@@ -44,18 +44,18 @@ const Eigen::Quaterniond testOri120 = Eigen::Quaterniond(0.5, 0.5, 0.5, 0.5);
 
 const std::vector<TestJobObjToolLengths::TestData> TestJobObjToolLengths::s_fwdTrafoTestData {
   // name of testcase,      rotCap,                rotation,          offset,            posCap,                  oriCap,                inputPose,                                    expOutputPose
-  //                                                                                                                                                                                                               
+  //
   { L"1. simple tool corr", cmd::OriCap::ORI_3D,   {1, 0, 0, 0},      {-1, -2, -3},      cmd::PosCap::POS_3D,     cmd::OriCap::ORI_3D,   {{{10, 20, 30}, {1, 0, 0, 0}}, {1, 2}},       {{{11, 22, 33}, {1, 0, 0, 0}}, {1, 2}}},
   { L"2. POS_Z",            cmd::OriCap::ORI_3D,   {1, 0, 0, 0},      {-1, -2, -3},      cmd::PosCap::POS_Z,      cmd::OriCap::ORI_3D,   {{{10, 20, 30}, {1, 0, 0, 0}}, {1, 2}},       {{{10, 20, 33}, {1, 0, 0, 0}}, {1, 2}}},
   { L"3. rotated pose",     cmd::OriCap::NO_ORI,   {1, 0, 0, 0},      testOffset,        cmd::PosCap::POS_3D,     cmd::OriCap::ORI_3D,   {{{0, 0, 0}, testOri}, {}},                   {{{-rotatedX, -rotatedY, -rotatedZ}, testOri}, {}}},
   { L"4. rotated flange",   cmd::OriCap::ORI_3D,   testOri,           testOffset,        cmd::PosCap::POS_3D,     cmd::OriCap::ORI_3D,   {{testOffset, testOri}, {}},                  {{{0, 0, 0}, {1, 0, 0, 0}}, {}}},
   { L"5. rotated in 3D",    cmd::OriCap::ORI_3D,   testOri120,        testOffset,        cmd::PosCap::POS_3D,     cmd::OriCap::ORI_3D,   {{{0, 0, 0}, {1, 0, 0, 0}}, {}},              {{{-testOffsetY, -testOffsetZ, -testOffsetX}, {-0.5, -0.5, -0.5, -0.5}}, {}}},
   { L"6. rotZ ORI_1A_Z",    cmd::OriCap::NO_ORI,   {1, 0, 0, 0},      {-1, -2, -3},      cmd::PosCap::POS_3D,     cmd::OriCap::ORI_1A_Z, {{{10, 20, 30}, {cos(testAngle), 0, 0, cos(testAngle)}}, {1, 2}}, {{{8, 21, 33}, {0.707107, 0, 0, 0.707107}}, {1, 2}}},
-}; 
+};
 
 const std::vector<TestJobObjToolLengths::TestData> TestJobObjToolLengths::s_bwdTrafoTestData {
   // name of testcase,      rotCap,                rotation,          offset,            posCap,                  oriCap,                inputPose,                                    expOutputPose
-  //                                                                                                                                                                                                                
+  //
   { L"1. simple tool corr", cmd::OriCap::ORI_3D,   {1, 0, 0, 0},      {-1, -2, -3},      cmd::PosCap::POS_3D,     cmd::OriCap::ORI_3D,   {{{10, 20, 30}, {1, 0, 0, 0}}, {2, 1}},       {{{9, 18, 27}, {1, 0, 0, 0}}, {2, 1}}},
   { L"2. POS_Z",            cmd::OriCap::ORI_3D,   {1, 0, 0, 0},      {-1, -2, -3},      cmd::PosCap::POS_Z,      cmd::OriCap::ORI_3D,   {{{10, 20, 30}, {1, 0, 0, 0}}, {}},           {{{10,20, 27}, {1, 0, 0, 0}}, {}}},
   { L"3. rotated pose",     cmd::OriCap::NO_ORI,   {1, 0, 0, 0},      testOffset,        cmd::PosCap::POS_3D,     cmd::OriCap::ORI_3D,   {{{0, 0, 0}, testOri},         {}},           {{{rotatedX, rotatedY, rotatedZ}, testOri}, {}}},
@@ -95,7 +95,7 @@ HRESULT TestJobObjToolLengths::testRegister( )
 
     log(L"\nTry run addJobsToJoblist() for joblist type geometry ...");
     LOG_TEST_RESULT(jobObj.addJobsToJoblist(&joblist, job::JobListTypes::JOB_JOBLISTTYPE_GEOMETRY), L"joblist should be added to geometry section.", job::JobResult::STS_OK);
-    
+
     log(L"\nTry run addJobsToJoblist() for joblist type backward transformation ...");
     LOG_TEST_RESULT(jobObj.addJobsToJoblist(&joblist, job::JobListTypes::JOB_JOBLISTTYPE_BWDTRAFO), L"joblist should be added to backward trafo section.", job::JobResult::STS_OK);
 
@@ -126,8 +126,8 @@ HRESULT TestJobObjToolLengths::testRegister( )
   {
     // register inputs test cases
     job::JobDataHandler handler;
-    
-    
+
+
 
     log( L"\nTry run registerInputs() without any outputs defined (should return ERR_DATA_NEVER_WRITTEN)..." );
     LOG_TEST_RESULT( jobObj.registerInputs( &handler ), L"Command should return ERR_DATA_NEVER_WRITTEN.", job::JobResult::ERR_DATA_NEVER_WRITTEN );
@@ -271,7 +271,8 @@ HRESULT TestJobObjToolLengths::doSingleFwdTrafoTest(const TestData& test)
   // create context for forward and backward trafo
   KinematicsPos input(inpPose);
   KinematicsPos work(inpPose);
-  AddDataForTrafoJobListJD addData(USE_ACTIVE_CAPABILITY); // use given active capability
+  job::AdditionalDataForTrafoJobList addDataForTrafoJobList {USE_ACTIVE_CAPABILITY};
+  AddDataForTrafoJobListJD addData(addDataForTrafoJobList); // use given active capability
   job::JobListContext context;
   context.m_input = &input;
   context.m_work = &work;
@@ -339,7 +340,8 @@ HRESULT TestJobObjToolLengths::doSingleBwdTrafoTest(const TestData& test)
   // create context for forward and backward trafo
   KinematicsPos input(inpPose);
   KinematicsPos work(inpPose);
-  AddDataForTrafoJobListJD addData(USE_ACTIVE_CAPABILITY); // use given active capability
+  job::AdditionalDataForTrafoJobList addDataForTrafoJobList {USE_ACTIVE_CAPABILITY};
+  AddDataForTrafoJobListJD addData(addDataForTrafoJobList); // use given active capability
   job::JobListContext context;
   context.m_input = &input;
   context.m_work = &work;

@@ -191,6 +191,12 @@ enum class KinCmdType
   KIN_CMD_MOVE_HALF_JUMP,          ///< move half jump command
   KIN_CMD_START_ASUB,              ///< start ASUB command
   KIN_CMD_REENTRY,                 ///< re-entry command
+  KIN_CMD_RETRACE_START,           ///< retrace start command
+  KIN_CMD_RETRACE_MOVE,            ///< retrace move command
+  KIN_CMD_RETRACE_MOVE_ABORT,      ///< retrace move abort command
+  KIN_CMD_RETRACE_CONTROL,         ///< retrace control command
+
+
   MAX_VAL                          ///< Helper for loop iterators (add new values above!)
 };
 
@@ -200,7 +206,8 @@ enum class CmdTargetCOS : std::uint32_t
   UNDEF = 0,    ///< error or undefined
   PCS,          ///< Target coordinate system is PCS (product coordinate system)
   WCS,          ///< Target coordinate system is WCS (world coordinate system)
-  MCS,          ///< Target coordinate system is MCS (machine coordinate system)
+  MCS_TCP,      ///< FOR INTERNAL USE ONLY: Target coordinate system is MCS (machine coordinate system), position of the TCP (tool tip) 
+  MCS,          ///< Target coordinate system is MCS (machine coordinate system), position of tool origin (flange)
   ACS,          ///< Target coordinate system is ACS (axis coordinate system)
   CCS,          ///< Target coordinate system is CCS (product coordinate system of a sensor system e.g. a camera)
   TCS,          ///< Target COS is TCS
@@ -213,6 +220,15 @@ enum class RoundingType : std::uint32_t
 };
 
 }  // namespace kin
+
+/// @brief Approach point selection for a kinematics re-entry command.
+enum class ReEntryApproach : std::uint32_t
+{
+  USE_CONFIGURATION_VALUE = 0,  ///< use the approach point from the configuration
+  START_POINT,                  ///< use the start point of the interrupted command as approach point
+  INTERRUPTED_POINT,            ///< use the interrupted point of the interrupted command as approach point
+  END_POINT                     ///< use the end point of the interrupted command as approach point
+};
 
 /// @brief data container for dynamic limits
 struct DynamicLimitsT
@@ -254,6 +270,24 @@ struct HomingParam
   SetNewPosMethod m_setNewPos = SetNewPosMethod::SET_POS_DEVICE;  ///< use which method to set new position
   HomingBehavior m_homingBehavior = HomingBehavior::HOME_SWITCH;  ///< behavior of establish the reference position
 };
+
+
+/// @brief Class Enum that represents the direction of a kinCmdRetraceMove command
+enum class KinCmdRetraceMoveDir
+{
+  FORWARD,            ///< Move in the same direction as the original command sequence in retrace mode
+  BACKWARD,           ///< Move in reversed direction as the original command sequence in retrace mode
+};
+
+/// @brief Class Enum that defined which step should be done in the retrace mode sequence (see user manual for details)
+enum class KinCmdRetraceStep
+{
+  DEACTIVATE_RETRACE,            ///< End retrace mode (no more retrace move commands comming)
+  DO_REENTRY,                    ///< Start re-entry (move back to contour of main command sequence)
+  CONTINUE_MAIN,                 ///< Continue to execute main command sequence after re-entry
+};
+
+
 }  // namespace cmd
 }  // namespace core
 }  // namespace motion

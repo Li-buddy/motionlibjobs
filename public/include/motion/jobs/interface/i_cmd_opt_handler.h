@@ -169,6 +169,31 @@ namespace motion
         ///@return                      Return value indicating success (>=0) or error (<0).
         virtual CmdResult removeOptionWithoutExit(const std::string& optName) = 0;
 
+      public: // types
+        /// @brief Opaque token representing the active command option handler state.
+        /// Contains a virtual destructor so std::shared_ptr can clean it up safely.
+        /// This datatype is only public to allow use in the ActiveCmdOptStateHandle type alias.
+        /// It is not intended to be used directly or inherit from it, since type safety is not guaranteed.
+        struct IActiveCmdOptStateToken
+        {
+          virtual ~IActiveCmdOptStateToken() noexcept = default;
+        };
+
+        /// @brief Owning handle for an active command option handler state.
+        using ActiveCmdOptStateHandle = std::shared_ptr<IActiveCmdOptStateToken>;
+
+      public: // methods
+        /// @brief Export a deep copy of the current active command option handler state.
+        /// @return Opaque owning handle containing the exported state.
+        /// The caller is responsible for managing the lifetime of the handle.
+        [[nodiscard]] virtual ActiveCmdOptStateHandle exportActiveCmdOptState() const = 0;
+
+        /// @brief Restore a previously exported active command option handler state.
+        /// @param[in] state    State to restore. Null handles are ignored.
+        ///                     The caller is responsible to parse a compatible handle, e.g. one that was exported from the same command option handler instance.
+        /// @return             Return value indicating success (>=0) or error (<0).
+        virtual CmdResult restoreActiveCmdOptState(ActiveCmdOptStateHandle state) = 0;
+
       };
 
       /// @brief  Create a command option handler.

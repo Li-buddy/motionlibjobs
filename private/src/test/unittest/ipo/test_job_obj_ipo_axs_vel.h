@@ -121,14 +121,14 @@ private: // types
   /// @brief Data of a single test case
   struct TestCase
   {
-    const wchar_t* m_name;                    ///< name of the test case
-    double m_targetVel;                       ///< target velocity
-    double m_startPos;                        ///< initial position
-    double m_startVel;                        ///< initial velocity
-    double m_startAcc;                        ///< initial acceleration
-    bool m_modulo;                            ///< should the axis be a modulo axis?
-    std::vector<OvrChange> m_ovrChange;       ///< override changes
-    bool m_plot;                              ///< plot trajectories
+    const wchar_t* m_name {};                 ///< name of the test case
+    double m_targetVel {};                    ///< target velocity
+    double m_startPos {};                     ///< initial position
+    double m_startVel {};                     ///< initial velocity
+    double m_startAcc {};                     ///< initial acceleration
+    bool m_modulo {};                         ///< should the axis be a modulo axis?
+    std::vector<OvrChange> m_ovrChange;      ///< override changes
+    bool m_plot {};                          ///< plot trajectories
     bool m_distToTargetChangeAtOvr {false};   ///< do we expect a direction change of the distToTarget at the first override change
   };
 

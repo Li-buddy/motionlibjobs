@@ -77,7 +77,7 @@ private: // types
     TestPathConstrains() = default;
     virtual ~TestPathConstrains() noexcept = default;
     bool init(const ::motion::core::job::GeoFunct& /*geoFunct*/, const ::motion::core::cmd::KinAxsCfgT& /*axisConfig*/, const motion::core::cmd::DynamicLimitsT* /*axisDynFact*/, ::motion::core::ipo::ZoneLimits& /*pathLimits*/,
-              double /*accRadialLim*/, ::motion::core::job::ITrajectoryHelper* /*trjHelper*/, ::motion::core::job::IGeometryRead* /*geoRead*/, std::uint32_t /*mainDiag*/, motion::core::dia::IDia* /*diagnosis*/) final {return true;}
+              double /*accRadialLim*/, bool /*suppressRawIpoACS*/, ::motion::core::job::ITrajectoryHelper* /*trjHelper*/, ::motion::core::job::IGeometryRead* /*geoRead*/, std::uint32_t /*mainDiag*/, motion::core::dia::IDia* /*diagnosis*/) final {return true;}
     bool calculate(double way, ::motion::core::job::SinglePointData& data) final;
     void setAxisConfig(const ::motion::core::cmd::KinAxsCfgT& /*axisConfig*/) final {}
 
@@ -87,13 +87,41 @@ private: // types
     double m_way {1000};
   };
 
+  //! @brief mockup for the geometry read interface, providing a configurable curvature for the second derivative
+  class TestMockGeoRead : public test::MockGeometryRead
+  {
+  public:
+    TestMockGeoRead() = default;
+    virtual ~TestMockGeoRead() noexcept = default;
+
+    ::motion::core::job::JobResult getGeoDerivFromIpoParam(double /*ipoParam*/, ::motion::core::cmd::KinPose& deriv,
+                                                           motion::core::math::DerivOrder order = motion::core::math::DerivOrder::DER_1,
+                                                           ::motion::core::job::PathReference /*ref*/ = ::motion::core::job::PathReference::PATH_START) override
+    {
+      deriv = ::motion::core::cmd::KinPose();
+      if (order == motion::core::math::DerivOrder::DER_2)
+      {
+        // the norm of the second derivative corresponds to the curvature of the path (1 / radius)
+        deriv.m_pose.m_pos[0] = m_curvature;
+      }
+      return ::motion::core::job::JobResult::STS_OK;
+    }
+
+    //! @brief setter function to set the curvature (norm of the second derivative) of the mocked path
+    //! @param[in] curvature   curvature of the path (1 / radius); 0.0 means a straight line
+    void setMockCurvature(double curvature) { m_curvature = curvature; }
+
+  private:
+    double m_curvature {};       //!< curvature of the path, used for the second derivative
+  };
+
   //! @brief Mockup for the ZoneRefinement sub class
   class TestZoneRefinement : public ::motion::core::job::IZoneRefinement
   {
   public:
     TestZoneRefinement() = default;
     virtual ~TestZoneRefinement() noexcept = default;
-    void init(const::motion::core::cmd::KinAxsCfgT& /*axisConfig*/) final {}
+    void init(const::motion::core::cmd::KinAxsCfgT& /*axisConfig*/, bool /*suppressRawIpoACS*/) final {}
     ::motion::core::job::FindWaySplitResult findWaySplit(double wayStart, double wayEnd, const ::motion::core::job::ZoneData& zone, double& waySplit) final;
 
     //! @brief set a position at which an error should returned
@@ -171,6 +199,10 @@ private: // methods
   //! @return  S_OK, when tests were successful
   HRESULT usageTest();
 
+  //! @brief   test of the raw ipo with a suppressed axis (ACS) part (with and without radial acceleration limit)
+  //! @return  S_OK, when tests were successful
+  HRESULT suppressRawIpoACSTest();
+
   //! @brief   check the created zones
   //! @param[in]  test      the test data
   //! @param[in]  zoneMgr   the zone manager, that holds the zones
@@ -180,7 +212,7 @@ private: // methods
   //! @brief   count the number of zones
   //! @param[in]  zoneMgr   the zone manager, that holds the zones
   //! @return  number of zones
-  std::size_t countZones(motion::core::ipo::IZoneManager* zoneMgr);
+  static std::size_t countZones(motion::core::ipo::IZoneManager* zoneMgr);
 
   /// @brief   set the data for the initial zone
   /// @param[in]  zoneMgr   the zone manager, that holds the zones
@@ -212,7 +244,7 @@ private: // methods
   //! @param[in]  way      absolute way to identify the requested zone
   //! @param[out] result   add limits of the zone here
   //! @return  S_OK, when successful
-  void getZoneData(motion::core::ipo::IZoneManager* zoneMgr, double way, PlotDataStructSub& result);
+  static void getZoneData(motion::core::ipo::IZoneManager* zoneMgr, double way, PlotDataStructSub& result);
 
   //! @brief   log out all zones in the zone manager
   //! @param[in]  zoneMgr  zone manager, that holds all the zones

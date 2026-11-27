@@ -11,7 +11,7 @@
 /// without express authorization is prohibited. Offenders will be held liable for the payment of damages.
 /// All rights reserved in the event of the grant of a patent, utility model or design.
 ///
-/// 
+///
 
 
 // ---------------------------------------------------------------------------
@@ -42,11 +42,11 @@ namespace motion
       // ---------------------------------------------------------------------------
       // Declaration of macros
       // ---------------------------------------------------------------------------
-      
+
       // ---------------------------------------------------------------------------
       // Declaration of data types
       // ---------------------------------------------------------------------------
-      
+
       // ---------------------------------------------------------------------------
       // Forward references
       // ---------------------------------------------------------------------------
@@ -97,14 +97,36 @@ namespace motion
         JobResult setGeoOriStart(const ::motion::core::cmd::OrientationT& newOri) final;
         JobResult setGeoOriEnd(const ::motion::core::cmd::OrientationT& newOri) final;
         void setOriCapInfo(const ::motion::core::cmd::OriCap oriCap) final;
-        void setDirty() final {}              
+        void setDirty() final {}
 
       private: // methods
         // Job methods
 
-        /// @brief Sets the direction for orientation interpolation (in case of 1D ori):      
-        /// @return   Status = STS_OK, when everything is okay.
-        JobResult setOriDir();
+        /// @brief Determines and sets the direction for 1D orientation interpolation.
+        /// If a direction is specified by the command, that direction is used.
+        /// Otherwise the shortest direction which respects axis limits is used.
+        /// @return JobResult::STS_OK, actual violations of axis limits will be checked in a later job
+        JobResult determineOriMode();
+
+        /// @brief Calculates the end position using the currently set orientation axis direction and evaluates whether it adheres to axis limits.
+        /// @return Whether the respective end position complies with axis limits
+        bool doesCurrentOriModeRespectAxisLimits() const;
+
+        /// @brief Sets the orientation interpolation mode.
+        ///
+        /// The selected mode is applied to the SLERP interpolator and published
+        /// through the `OriMode1DJD` job data. Changing the mode also increments
+        /// the consistency counter so consumers can detect that the geometry
+        /// data has changed.
+        ///
+        /// @param[in] newOriMode The orientation interpolation mode to apply
+        /// @return JobResult::STS_OK
+        void setOriMode(const ::motion::core::cmd::OriMode newOriMode);
+
+        /// @brief checks if the given hints imply a jump at the start of the path
+        /// @param[in]  hints       Trafo hints to check
+        /// @return true if the hints imply a jump or any error occured during the check, false otherwise
+        bool doHintsImplyJump(const TrafoHints& hints) const;
 
       private: // data
 
@@ -112,7 +134,11 @@ namespace motion
         ::motion::core::IGeoOriPtr m_iGeoOriPtr{this};                                  ///< interface for orientation part of the geometry
         const IObjPtr* m_iObjPtr {};                                                    ///< (INPUT) pointer to the associated motion object
         const motion::core::ICmdPtr* m_cmd {};                                          ///< (INPUT) cmd in which this job runs.
+        const IGeometryReadPtr* m_geoIF {};                                             ///< (INPUT) read-only geometry interface to determine start and end position of the command
+        const KinAxsCfg* m_kinAxsCfg {};                                                ///< (INPUT) Array for kinematics axes configuration access
         const ::motion::core::OriDir1D* m_oriDir1D {};                                  ///< (INPUT) optional direction for 1D orientation movement
+        const ::motion::core::KinStartPos* m_startPosACS {};                            ///< (INPUT) start position in ACS
+        ::motion::core::OriMode1DJD m_oriMode1D {};                                     ///< (OUTPUT) orientation mode for 1D orientation movement
         std::atomic_uint32_t m_consistencyCounter {1};                                  ///< counter for the consistency check
         const GeoOriPathType m_geoOriPathType {GeoOriPathType::SLERP};                  ///< path type of slerp movement
         ::motion::core::cmd::OriCap m_oriCap {::motion::core::cmd::OriCap::NO_ORI};     ///< orientation type information

@@ -47,9 +47,21 @@ namespace motion
       // Declaration of symbolic constants
       // ---------------------------------------------------------------------------
       constexpr job::SectionID SECTION_ID_UNUSED = static_cast<job::SectionID>(-1);     ///< signals that the section ID is determined internally
+      constexpr std::uint32_t MAX_SUB_CMD_ID = 0x80000000;                              ///< maximum cmd sub id 
+      constexpr std::uint32_t SUB_CMD_ID_OF_BASE_PARENT_CMD = MAX_SUB_CMD_ID >> 2;      ///< sub cmd id of the orignal programmed command 
+      constexpr std::uint64_t NO_SET = 0;                                               ///< sub cmd ids for commands that are neither parent commands nor inserted 
       // ---------------------------------------------------------------------------
       // Declaration of macros
       // ---------------------------------------------------------------------------
+
+      /// @brief Checks if the command is an inserted command
+      /// @param subCmdId    sub cmd ID of the command
+      /// @return true -> inserted command, else original commanded command
+      inline bool isInsertCmd(std::uint64_t subCmdId)
+      {
+        return (subCmdId != cmd::NO_SET) && (subCmdId != SUB_CMD_ID_OF_BASE_PARENT_CMD);
+      };
+
 
       // ---------------------------------------------------------------------------
       // Declaration of data types
@@ -97,6 +109,15 @@ namespace motion
         virtual CmdResult insertNewAxsCmd(const cmd::ICmd* parentCmd, cmd::axs::AxsCmdType cmdType, const motion::core::IContainer& cmdDataContainer,
                                           const cmd::axs::IAxsCmd** axsCmd = nullptr, const IGeometryReadWritePtr** pathGeometryInterface = nullptr, const job::SectionID sectId = SECTION_ID_UNUSED,
                                           bool setOtherParentID = false) = 0;
+
+
+        /// @brief Enable/disable marking pre-corner data from the parent command to the insert command
+        /// @param[in] enable   true, pre-corner data should be set for the insert command.
+        virtual void enablePreCornerMarking(bool enable) = 0;
+
+        /// @brief Returns if the pre-corner data marking from the parent command to insert command is enabled or disabled.
+        /// @return true, the marking of pre-corner data is enabled, else false.
+        virtual bool isPreCornerMarkingEnabled() const = 0;
 
       };
     }

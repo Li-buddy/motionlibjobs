@@ -102,6 +102,9 @@ private:  // data
   static const std::map<motion::core::cfg::FeedGroup, std::string> s_testDataFeedGroup;                   //!< test data for FeedGroup;
   static const std::map<motion::core::cmd::CmdResult, std::string> s_testDataCmdResult;                   //!< test data for CmdResult
   static const std::map<motion::core::cmd::ReEntryApproach, std::string> s_testDataReEntryApproach;       //!< test data for ReEntryApproach
+  static const std::map<motion::core::cmd::ReEntryMode, std::string> s_testDataReEntryMode;               //!< test data for ReEntryMode
+  static const std::map<motion::core::cmd::KinCmdRetraceMoveDir, std::string> s_testDataRetraceMoveDir;   //!< test data for KinCmdRetraceMoveDir
+  static const std::map<motion::core::cmd::KinCmdRetraceStep, std::string> s_testDataRetraceStep;         //!< test data for KinCmdRetraceStep
 
 
   static const std::map<std::string, motion::core::cmd::CmdOptPermType> s_testDataCmdOptPermTypeRev;  //!< test data for unstringifier of CmdOptPermType

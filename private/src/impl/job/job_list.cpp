@@ -45,7 +45,7 @@ using namespace motion::core::job;
 // ---------------------------------------------------------------------------
 
 /// @brief Define to enable a trace message, whenever a job is started or ended
-/// 
+///
 /// Should be enabled only for tests, because this floods the diagnosis log and slow down the whole motion.
 //#define CREATE_JOB_TRACES
 

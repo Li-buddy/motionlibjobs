@@ -255,6 +255,30 @@ const std::vector<TestCmdTransition::TestCase> TestCmdTransition::s_testCases{
   {L"16. suppressRawIpo=true with zero way first cmd (should copy transition vel)",      0,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 true},
   {L"17. suppressRawIpo=true with zero way second cmd (should be zero)",                 2,              0,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0.0,                           0.0,                            true},
   {L"18. suppressRawIpo=true with nearly same direction (should use max vel)",           1,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line3,  Line6,  {1.0, 1.0},     {1.0, 1.0},    ipo::STD_MAX_PATH_VELOCITY_VAL,ipo::STD_MAX_PATH_VELOCITY_VAL, true},
+
+  // Test cases for the look ahead over commands, that do not interrupt the continuous motion (suspended, zero way)
+  {L"19. skip one suspended command",                                                    2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    ipo::STD_DEFAULT_UPPER_LIMIT,  ipo::STD_DEFAULT_UPPER_LIMIT,   false,
+   {{.m_suspended = true}}},
+  {L"20. skip one zero way command",                                                     2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    ipo::STD_DEFAULT_UPPER_LIMIT,  ipo::STD_DEFAULT_UPPER_LIMIT,   false,
+   {{.m_zeroWay = true}}},
+  {L"21. skip several suspended and zero way commands",                                  2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    ipo::STD_DEFAULT_UPPER_LIMIT,  ipo::STD_DEFAULT_UPPER_LIMIT,   false,
+   {{.m_suspended = true}, {.m_zeroWay = true}, {.m_suspended = true, .m_zeroWay = true}}},
+  {L"22. stop at a command without movement",                                            2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_movement = false}}},
+  {L"23. stop at a command without movement after skipped commands",                     2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_suspended = true}, {.m_movement = false}}},
+  {L"24. stop at a suspended command without movement",                                  2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_suspended = true, .m_movement = false}}},
+  {L"25. stop at a non kinematic command",                                               2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_isKinCmd = false}}},
+  {L"26. stop when the look ahead provides no command",                                  2,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {},    true},
+  {L"27. buffer end reached after skipped commands",                                     2,              1,               true,  true,    JobResult::ERR_DATA_NOT_EXIST,     JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_suspended = true}, {.m_zeroWay = true}}},
+  {L"28. no JobObject in the next command after skipped commands",                       2,              1,               true,  false,   JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_suspended = true}}},
+  {L"29. own command with zero way and skipped commands",                                0,              1,               true,  true,    JobResult::STS_OK,                 JobResult::STS_OK,                 Line1,  Line2,  {1.0, 1.0},     {1.0, 1.0},    0,                             START_VEL_INIT,                 false,
+   {{.m_suspended = true}}},
 };
 
 HRESULT TestCmdTransition::doTest()
@@ -326,17 +350,33 @@ JobResult TestCmdTransition::TestLookAhead::requireAndGetNextData(::motion::core
     m_didLookAhead = true;
     return JobResult::STS_LOOKAHEAD_REQUIRED;
   }
+  if (m_cmdIdx < m_testCase.m_skipCmds.size())
+  {
+    // deliver one of the commands, that have to be skipped by the continuous motion
+    auto& skipCmd = *m_testEnv.m_skipCmds[m_cmdIdx];
+    ++m_cmdIdx;
+    m_newestCmd = &skipCmd.m_cmd;
+    jdh = &skipCmd.m_jdh;
+    return JobResult::STS_OK;
+  }
+  if (m_cmdIdx > m_testCase.m_skipCmds.size())
+  {
+    // all commands of the test case are consumed --> behave like "no more commands in buffer"
+    return JobResult::ERR_DATA_NOT_EXIST;
+  }
+  ++m_cmdIdx;
+  m_newestCmd = &m_testEnv.m_nextCmd.m_cmd;
   jdh = &m_testEnv.m_nextCmd.m_jdh;
   return m_testCase.m_lhRes;
 }
 
 ICmd* TestCmdTransition::TestLookAhead::getNewestCmd() const
 {
-  if (!m_didLookAhead)
+  if (!m_didLookAhead || m_testCase.m_newestCmdNull)
   {
     return nullptr;
   }
-  return &m_testEnv.m_nextCmd.m_cmd;
+  return m_newestCmd;
 }
 
 TestCmdTransition::TestEnv::TestEnv(TestCmdTransition* test, const TestCase& data) :
@@ -344,7 +384,7 @@ TestCmdTransition::TestEnv::TestEnv(TestCmdTransition* test, const TestCase& dat
 {
   IObjPtr::registerPublish(&m_myCmd.m_jdh, &SectionNameList::g_objData, "TestEnv", &m_objPtr);
   KinAxsCfg::registerPublish(&m_myCmd.m_jdh, &SectionNameList::g_initPrep, "TestEnv", &m_axsCfg);
-  SuppressRawIpoJD::registerPublish(&m_myCmd.m_jdh, &SectionNameList::g_initPrep, "TestEnv", &m_suppressRawIpoJD);
+  SuppressRawIpoAxisPartJD::registerPublish(&m_myCmd.m_jdh, &SectionNameList::g_initPrep, "TestEnv", &m_suppressRawIpoJD);
 
   m_cmdTrans.addJobsToPrepare(&m_jobList);
   m_cmdTrans.registerOutputs(&m_myCmd.m_jdh);
@@ -357,6 +397,23 @@ TestCmdTransition::TestEnv::TestEnv(TestCmdTransition* test, const TestCase& dat
   m_axsCfg2.getFlatItems()->setItem<double>(cfg::AxsCfgFlatItemsEnum::AXS_ACC_RESERVE, data.m_accReserve[1]);
   m_axsCfg2.getFlatItems()->setItem<double>(cfg::AxsCfgFlatItemsEnum::AXS_JRK_RESERVE, data.m_jrkReserve[1]);
   m_suppressRawIpoJD.set(data.m_suppressRawIpo);
+
+  // the own command is marked as "zero way" when it has no way (done by the GeometryHandler in the real system)
+  m_myCmd.m_cmd.setCmdFlag(cmd::kin::CmdFlag::ZERO_WAY, data.m_myWay == 0.0);
+
+  for (const auto& skipData : data.m_skipCmds)
+  {
+    auto& skipCmd = m_skipCmds.emplace_back(std::make_unique<TestDataCmd>(*this, data, 1.0, Line3));
+    skipCmd->setCmdFlags(skipData);
+  }
+}
+
+void TestCmdTransition::TestDataCmd::setCmdFlags(const SkipCmdData& skipData)
+{
+  m_cmd.setCmdFlag(cmd::kin::CmdFlag::SUSPENDED, skipData.m_suspended);
+  m_cmd.setCmdFlag(cmd::kin::CmdFlag::ZERO_WAY, skipData.m_zeroWay);
+  m_cmd.setCmdFlag(cmd::kin::CmdFlag::MOVEMENT_CMD, skipData.m_movement);
+  m_cmd.setIsKinCmd(skipData.m_isKinCmd);
 }
 
 TestCmdTransition::TestDataCmd::TestDataCmd(TestEnv& testEnv, const TestCase& testCase, double totalWay, GeoFunctTest geoFct) :
@@ -368,6 +425,9 @@ TestCmdTransition::TestDataCmd::TestDataCmd(TestEnv& testEnv, const TestCase& te
   m_iGeoReadPtr.set(&m_pathGeo);
   IGeometryReadPtr::registerPublish(&m_jdh, &SectionNameList::g_cmdData, "TestDataCmd", &m_iGeoReadPtr);
   KinematicsPos::registerPublish(m_cmd.toICmd()->getJobDataHandler(), &SectionNameList::g_geometryPathACS, "TestDataCmd", &m_geoPos);
+
+  // every test command is a normal movement command (like the GeometryHandler marks it in the real system)
+  m_cmd.setCmdFlag(cmd::kin::CmdFlag::MOVEMENT_CMD, true);
 }
 
 JobResult TestCmdTransition::TestCmd::runGeometryJobList(double length)

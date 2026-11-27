@@ -134,7 +134,5 @@ motion::core::job::JobResult JobObjOpMode::switchOperationMode()
   auto targetMode = m_targetOperationMode->get();
   
   std::uint32_t cmdMainDiag = m_cmdMainDiag ? m_cmdMainDiag->get() : 0;
-  return OpModeSwitchHelper::opModeSwitchWithCheck(objAxs, targetMode, m_context, cmdMainDiag,
-                                                   m_iCmdPtr->get()->getFrame()->getSourceInfo(),
-                                                   m_iCmdPtr->get()->toIAxsCmd()->getCmdType(), m_opModeSwitchTimeout);
+  return OpModeSwitchHelper::opModeSwitchWithCheck(objAxs, targetMode, m_context, cmdMainDiag, m_iCmdPtr->get()->getFrame()->getSourceInfo(), m_iCmdPtr->get()->toIAxsCmd()->getCmdType(), m_opModeSwitchTimeout);
 }

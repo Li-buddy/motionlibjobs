@@ -219,6 +219,7 @@ namespace motion::core::job
       case cmd::CoordSys::ACS:      return cmd::kin::CmdTargetCOS::ACS;
       case cmd::CoordSys::CCS:      return cmd::kin::CmdTargetCOS::CCS;
       case cmd::CoordSys::TCS:      return cmd::kin::CmdTargetCOS::TCS;
+      case cmd::CoordSys::TCP:      return cmd::kin::CmdTargetCOS::MCS_TCP;
       default:
         break;
     }
@@ -236,6 +237,7 @@ namespace motion::core::job
       case cmd::kin::CmdTargetCOS::ACS:      return cmd::CoordSys::ACS;
       case cmd::kin::CmdTargetCOS::CCS:      return cmd::CoordSys::CCS;
       case cmd::kin::CmdTargetCOS::TCS:      return cmd::CoordSys::TCS;
+      case cmd::kin::CmdTargetCOS::MCS_TCP:  return cmd::CoordSys::TCP;
       default:
         break;
     }

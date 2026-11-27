@@ -88,14 +88,14 @@ private: // types
   /// @brief hold the data of a single test case
   struct TestCases
   {
-    const wchar_t *m_name;                                    ///< Name of the test case
-    double m_startPos[AXS_CNT];                               ///< start position of the master
-    double m_targPos[AXS_CNT];                                ///< target position of the master
-    motion::core::cmd::DynamicLimitsT m_masterLim;            ///< dynamic limits of the master
-    std::array<motion::core::cfg::AxsLimT, AXS_CNT> m_axsLim; ///< axis limits
-    motion::core::ipo::TrajectoryParam m_slaveStart[AXS_CNT]; ///< slave start state (pos, vel, acc, jrk)
+    const wchar_t *m_name {};                                 ///< Name of the test case
+    double m_startPos[AXS_CNT] {};                            ///< start position of the master
+    double m_targPos[AXS_CNT] {};                             ///< target position of the master
+    motion::core::cmd::DynamicLimitsT m_masterLim {};          ///< dynamic limits of the master
+    std::array<motion::core::cfg::AxsLimT, AXS_CNT> m_axsLim {}; ///< axis limits
+    motion::core::ipo::TrajectoryParam m_slaveStart[AXS_CNT] {}; ///< slave start state (pos, vel, acc, jrk)
     std::vector<OvrChange> m_ovrChange;                       ///< override changes
-    bool m_doPlot;                                            ///< plot data
+    bool m_doPlot {};                                         ///< plot data
 
     /// @brief get the way of the master
     /// @return the way of the master

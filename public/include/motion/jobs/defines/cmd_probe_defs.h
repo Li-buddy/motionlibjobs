@@ -227,6 +227,7 @@ inline const char* probeStatusToString(ProbeStatus status)
     case ProbeStatus::PROBE_CONFIG:               return "config";
     case ProbeStatus::PROBE_ACTIVE:               return "active";
     case ProbeStatus::PROBE_ERROR:                return "error";
+    case ProbeStatus::PROBE_ABORT:                return "abort";
   }
   return "";
 }

@@ -1,0 +1,9 @@
+JobObject infrastructure and some JobObjects
+M:  Laura Kilthau <Laura.Kilthau@boschrexroth.de>
+M:  Streit Dieter <dieter.streit@boschrexroth.de>
+M:  Justus Kopp <Justus.Kopp@boschrexroth.de>
+W:  https://sourcecode05.dev.bosch.com/projects/ICX/repos/motion.lib.jobs/browse
+S:  Maintained
+F:  *
+F:  */
+

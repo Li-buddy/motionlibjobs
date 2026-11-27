@@ -3,9 +3,9 @@
   <Info Org="com.boschrexroth" Name="motion.lib.jobs"/>
   <Dependencies>
     <!-- Bundles -->
-    <DependsOn Org="com.boschrexroth" Name="common.log.diagnosis"  Version="4.4.1"         Destination="./private/dependencies/bundle/common.log.diagnosis"   UsedFor="interface"  Ignore="/public/doc;"/>
-    <DependsOn Org="com.boschrexroth" Name="motion.core"           Version="89.22.2-develop.18692"        Destination="./private/dependencies/bundle/motion.core"            UsedFor="interface"  Ignore="/public;!/public/include"/>
-    <DependsOn Org="com.boschrexroth" Name="comm.axisprofile"      Version="21.3.7"        Destination="./private/dependencies/bundle/comm.axisprofile"       UsedFor="interface"  Ignore="/public/doc;/public/licenses/comm.axisprofile.FossInfo.xml"/>
+    <DependsOn Org="com.boschrexroth" Name="common.log.diagnosis"  Version="4.4.2"         Destination="./private/dependencies/bundle/common.log.diagnosis"   UsedFor="interface"  Ignore="/public/doc;"/>
+    <DependsOn Org="com.boschrexroth" Name="motion.core"           Version="90.2.1-develop.19362"        Destination="./private/dependencies/bundle/motion.core"            UsedFor="interface"  Ignore="/public;!/public/include"/>
+    <DependsOn Org="com.boschrexroth" Name="comm.axisprofile"      Version="21.5.3-develop.5673"        Destination="./private/dependencies/bundle/comm.axisprofile"       UsedFor="interface"  Ignore="/public/doc;/public/licenses/comm.axisprofile.FossInfo.xml"/>
 
     <!-- Motion Libraries -->
     <DependsOn Org="com.boschrexroth" Name="motion.lib.base"       Version="*"  PreRelease="develop\.pre\.\d+" Destination="./private/dependencies/motion.lib.base"               UsedFor="sourceCode" Ignore="/public/doc;"/>
@@ -14,7 +14,7 @@
     <DependsOn Org="com.boschrexroth" Name="motion.lib.kinematics" Version="*"  PreRelease="develop\.pre\.\d+" Destination="./private/dependencies/motion.lib.kinematics"         UsedFor="sourceCode" Ignore="/public/doc;"/>
 
     <!-- Libraries -->
-    <DependsOn Org="com.boschrexroth" Name="oss.ubuntu.packages"   Version="4.1.10"                       Destination="./private/dependencies/oss.ubuntu.packages"           UsedFor="interface"  Ignore="/public/sources;"/>
+    <DependsOn Org="com.boschrexroth" Name="oss.ubuntu.packages"   Version="4.1.12"                       Destination="./private/dependencies/oss.ubuntu.packages"           UsedFor="interface"  Ignore="/public/sources;"/>
     <DependsOn Org="com.boschrexroth" Name="oss.eigen"             Version="1.0.2+3.4.90"                Destination="./private/dependencies/oss.eigen"                     UsedFor="sourceCode" Ignore="/public/doc;"/>
     <DependsOn Org="com.boschrexroth" Name="common.aox"            Version="3.1.0"                       Destination="./private/dependencies/common.aox"                    UsedFor="test"       Ignore="/public/doc;"/>
 
@@ -24,8 +24,8 @@
 
     <!-- Tools -->
     <DependsOn Org="com.boschrexroth" Name="appBuildBuddy"         Version="2.25.0"                      Destination="./private/dependencies/appbuildbuddy"                 UsedFor="build" Ignore="/public/doc;"/>
-    <DependsOn Org="com.boschrexroth" Name="appTestBuddy"          Version="5.11.9"                       Destination="./private/dependencies/apptestbuddy"                  UsedFor="build" Ignore="/public/doc;"/>
-    <DependsOn Org="com.boschrexroth" Name="test.core"             Version="0.4.0"                      Destination="./private/dependencies/test.core"                     UsedFor="build" Ignore="/public/doc;"/>
+    <DependsOn Org="com.boschrexroth" Name="appTestBuddy"          Version="5.11.11"                       Destination="./private/dependencies/apptestbuddy"                  UsedFor="build" Ignore="/public/doc;"/>
+    <DependsOn Org="com.boschrexroth" Name="test.core"             Version="0.4.2"                      Destination="./private/dependencies/test.core"                     UsedFor="build" Ignore="/public/doc;"/>
     <DependsOn Org="com.boschrexroth" Name="oss.cppcheck"          Version="*"                           Destination="./private/dependencies/oss.cppcheck"                  UsedFor="build"/>
 
   </Dependencies>

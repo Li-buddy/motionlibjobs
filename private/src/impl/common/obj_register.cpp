@@ -48,6 +48,8 @@
 #include "wait/job_obj_pre_wait.h"
 #include "misc/job_obj_sls_move_direct.h"
 #include "operationmode/job_obj_op_mode.h"
+#include "retrace/job_obj_retrace.h"
+#include "retrace/job_obj_retrace_generated.h"
 
 #include "motion/common/debug_trace.h"
 #include "ipo/ivaj/job_obj_kin_ivaj.h"
@@ -118,6 +120,8 @@ ObjFactoryResult motion::jobs::ObjRegister::registerAllObj( IObjFactory *factory
     {new job::JobObjKinSingularity(), ObjFactoryType::JOB_OBJECT},
     {new job::JobObjSLSMoveDirect(), ObjFactoryType::JOB_OBJECT},
     {new opmode::JobObjOpMode(),    ObjFactoryType::JOB_OBJECT},
+    {new job::JobObjRetrace(),      ObjFactoryType::JOB_OBJECT},
+    {new job::JobObjRetraceGenerated(), ObjFactoryType::JOB_OBJECT},
 
     {new job::JobList(),            ObjFactoryType::JOB_LIST},
     {new job::JobListReentrant(),   ObjFactoryType::JOB_LIST},

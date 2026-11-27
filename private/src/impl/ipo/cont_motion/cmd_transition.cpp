@@ -84,7 +84,7 @@ JobResult CmdTransition::registerInputs(IJobDataHandler* handler)
   std::vector<JobResult> result;
   result.push_back(IGeometryReadPtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "CmdTransition::cmdTransitionJob()", m_iGeoPtr));
   result.push_back(KinAxsCfg::registerRead(handler, &SectionNameList::g_commonPrepDataReady, SectionMatchMode::MATCH_SECTION_BEFORE, "CmdTransition::cmdTransitionJob()", m_kinAxsCfg));
-  result.push_back(SuppressRawIpoJD::registerRead(handler, &SectionNameList::g_initCmdTransitionLim, SectionMatchMode::MATCH_SECTION_BEFORE, "CmdTransition::cmdTransitionJob()", m_suppressRawIpo));
+  result.push_back(SuppressRawIpoAxisPartJD::registerRead(handler, &SectionNameList::g_initCmdTransitionLim, SectionMatchMode::MATCH_SECTION_BEFORE, "CmdTransition::cmdTransitionJob()", m_suppressRawIpo));
   auto badRes = std::find_if(result.begin(), result.end(), [](JobResult res) { return jobStatusFailed(res); });
   if (badRes != result.end())
   {
@@ -125,15 +125,18 @@ JobResult CmdTransition::cmdTransitionJob()
   }
   // reinit, because the look ahead is located in the motion object and may be used by other commands
   m_lookAhead->init(m_myCmd);
-  auto actCmd = m_myCmd;
 
-  // require the next command for determine the break ramp
-  double secondCmdIpoLength {};
-  job::IJobObject* jobObject {};
-  IJobDataHandler* nextJdh {};
-  const IGeometryReadPtr* iNextPathGeo {};
-  // this for loop is used to skip a single command with way=0.0
-  for (std::uint32_t i = 0; (i < 2) && (secondCmdIpoLength == 0.0); ++i)
+  // Search for the next command that really moves. Suspended commands and commands with zero way do not
+  // interrupt the continuous motion and are therefore skipped (any number of them). Commands without
+  // movement always start at standstill and therefore end the look ahead.
+  cmd::ICmd* actCmd = m_myCmd;              // start point of the look ahead; moved forward with every skipped command
+  cmd::ICmd* nextCmd {m_myCmd};             // the next command that really moves
+  bool foundNextCmd {false};                // true, when nextCmd is found
+  IJobDataHandler* nextJdh {};              // JobDataHandler of nextCmd
+  const IGeometryReadPtr* iNextPathGeo {};  // geometry (read only) interface of nextCmd
+  job::IJobObject* jobObject {};            // JobObjContMotion of nextCmd (required to write the command start transition)
+
+  while (!foundNextCmd)
   {
     auto lhRes = m_lookAhead->requireAndGetNextData(nextJdh, actCmd);
     if (jobStatusIsReturnAfterSucessfulLookAhead(lhRes))
@@ -143,9 +146,8 @@ JobResult CmdTransition::cmdTransitionJob()
     }
     if (jobStatusIsLookAheadFailed(lhRes))
     {
-      // the own command is the last command in buffer OR there is a WAIT_PREPARE command --> so just set the end velocity limit to 0.0 and finish
-      m_cmdTransLim.getRef().m_velLimitEnd = 0.0;
-      return JobResult::STS_OK;
+      // the own command is the last command in buffer OR there is a command with an active wait --> stop at the command end
+      return setStopAtCmdEnd();
     }
     if (jobStatusFailed(lhRes))
     {
@@ -154,27 +156,47 @@ JobResult CmdTransition::cmdTransitionJob()
       return lhRes;
     }
 
-    actCmd = m_lookAhead->getNewestCmd();
+    // Get the next command and check, if it is a kinematic command.
+    // Note: getNewestCmd() is exactly the command that owns nextJdh and is always one command behind actCmd,
+    //       so it is at the same time the start point for a possible further look ahead step.
+    nextCmd = m_lookAhead->getNewestCmd();
+    if (!nextCmd)
+    {
+      // this should never happen: after STS_OK the look ahead always provides the prepared command
+      MOTION_CORE_TRACE_ERROR("LookAhead returned STS_OK, but no command is available");
+      return setStopAtCmdEnd();
+    }
+    actCmd = nextCmd; // move the start point for the next look ahead step forward
+    cmd::kin::IKinCmd* nextKinCmd = nextCmd->toIKinCmd();
+    if (!nextKinCmd)
+    {
+      // not a kinematic command --> we cannot look any further ahead
+      return setStopAtCmdEnd();
+    }
+    if (!nextKinCmd->getCmdFlag(cmd::kin::CmdFlag::MOVEMENT_CMD))
+    {
+      // the next command is no movement command --> it always starts at standstill, so we are not allowed
+      // to look further ahead
+      return setStopAtCmdEnd();
+    }
+    if (nextKinCmd->getCmdFlag(cmd::kin::CmdFlag::SUSPENDED) || nextKinCmd->getCmdFlag(cmd::kin::CmdFlag::ZERO_WAY))
+    {
+      // the next command is suspended or has zero way --> it does not interrupt the continuous motion,
+      // so look further ahead (actCmd is already moved forward)
+      continue;
+    }
 
-    // get the total way of the next command from its JobDataHandler
-    iNextPathGeo = nullptr;
+    // get the geometry of the next command and its instance of this job object (required to write the command start transition)
     (void)IGeometryReadPtr::readWhenAvailable(nextJdh, &SectionNameList::g_cmdData, job::SectionMatchMode::MATCH_SECTION_EXACT, iNextPathGeo);
-
-    // get a pointer to this JobObject in the next command (required to write the command start transition)
     jobObject = actCmd->getJobObject(JOB_OBJ_CONT_MOTION_ID);
-    if (!jobObject || !iNextPathGeo)
+    if (!jobObject || !iNextPathGeo || !iNextPathGeo->get())
     {
-      // the next command has no instance of this job object or not way is published --> so just set the end velocity limit to 0.0 and finish
-      m_cmdTransLim.getRef().m_velLimitEnd = 0.0;
-      return JobResult::STS_OK;
+      // the next command has no instance of this job object or no geometry --> no continuous motion possible
+      return setStopAtCmdEnd();
     }
 
-    // calculate the command transition velocity
-    job::JobResult jobRes = iNextPathGeo->get()->getGeoIpoLength(secondCmdIpoLength);
-    if (job::jobStatusFailed(jobRes))
-    {
-      return jobRes;
-    }
+    // we found the next moving command with a valid job object --> leave the loop and determine the transition limit
+    foundNextCmd = true;
   }
 
   job::JobResult jobRes = m_iGeoPtr->get()->getGeoIpoLength(m_way);
@@ -183,9 +205,19 @@ JobResult CmdTransition::cmdTransitionJob()
     return jobRes;
   }
 
-  if (m_way == 0.0)
+  // get the total way of the next command from its geometry interface
+  double secondCmdIpoLength {};
+  jobRes = iNextPathGeo->get()->getGeoIpoLength(secondCmdIpoLength);
+  if (job::jobStatusFailed(jobRes))
   {
-    // special logic to handle commands, that become to "no way" --> copy the startTransitionVelocity of the following command (= endTransitionVelocity of previous cmd) to our own transition velocities
+    return jobRes;
+  }
+
+  const cmd::kin::IKinCmd* myKinCmd = m_myCmd->toIKinCmd();
+  if (myKinCmd && myKinCmd->getCmdFlag(cmd::kin::CmdFlag::ZERO_WAY))
+  {
+    // special logic to handle commands, that become to "no way" --> copy the startTransitionVelocity of the following
+    // command (= endTransitionVelocity of previous cmd) to our own transition velocities
     const CmdTransitionLimit* nextTransVel {};
     (void)CmdTransitionLimit::readWhenAvailable(nextJdh, &SectionNameList::g_prepDynLimits, job::SectionMatchMode::MATCH_SECTION_BEFORE, nextTransVel);
     m_cmdTransLim.getRef().m_velLimitStart = nextTransVel ? nextTransVel->get().m_velLimitStart : 0.0;
@@ -197,12 +229,12 @@ JobResult CmdTransition::cmdTransitionJob()
   JobResult res {};
   if (!(m_suppressRawIpo && m_suppressRawIpo->get()))
   {
-    res = determineTransitionVel(actCmd, secondCmdIpoLength, cmdTransitionVel);
+    res = determineTransitionVel(nextCmd, secondCmdIpoLength, cmdTransitionVel);
   }
   else
   {
     // special case when rawIpo supressed (No dynamics are derived from the limits of the axes, do the same here)
-    res = determineTransitionVelWOAxis(actCmd, iNextPathGeo, secondCmdIpoLength, cmdTransitionVel);
+    res = determineTransitionVelWOAxis(nextCmd, iNextPathGeo, secondCmdIpoLength, cmdTransitionVel);
   }
   if (res == JobResult::STS_OK)
   {
@@ -376,5 +408,11 @@ JobResult CmdTransition::determineTransitionVelWOAxis(cmd::ICmd* cmdNxt, const I
     // There is a kink/corner in the contour. Brake to a standstill at this point, as we do not know what the axis position is at this point.
     vel = 0.0;
   }
-  return JobResult();
+  return JobResult::STS_OK;
+}
+
+JobResult CmdTransition::setStopAtCmdEnd()
+{
+  m_cmdTransLim.getRef().m_velLimitEnd = 0.0;
+  return JobResult::STS_OK;
 }

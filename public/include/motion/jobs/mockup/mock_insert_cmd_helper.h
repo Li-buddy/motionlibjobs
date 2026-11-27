@@ -76,5 +76,9 @@ namespace test
       return motion::core::cmd::CmdResult::STS_OK;
     }
 
+    void enablePreCornerMarking(bool /*enable*/) override { }
+
+    bool isPreCornerMarkingEnabled() const override {return false;}
+
   };
 }

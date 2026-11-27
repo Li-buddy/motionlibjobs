@@ -109,6 +109,10 @@ namespace motion
         JobResult setCenterPoint(const ::motion::core::cmd::PositionT& newCenterPoint) final;
         JobResult setRadius(const double& newRadius) final;
         void deleteFullCircle() final;
+        JobResult setRotationDirection(const motion::core::cmd::RotationDirection& rotationDirection) final;
+        JobResult setGeoPosIntermediate(const ::motion::core::cmd::PositionT& newPos) final;
+
+
 
 
       private: // methods

@@ -21,9 +21,12 @@
 // ---------------------------------------------------------------------------
 // Include Files
 // ---------------------------------------------------------------------------
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 
 #include "motion/kinematics/interface/i_joint_trafo.h"
+#include "motion/kinematics/defines/kin_basic_types.h"
 #include "motion/kinematics/common/capability_helper.h"
 #include "motion/kinematics/common/parameter_helper.h"
 #include "motion/jobs/interface/i_job_list.h"
@@ -32,20 +35,16 @@
 
 #include "motion/core/extension/i_kin_data.h"
 #include "motion/core/extension/i_kin_cfg.h"
+#include "motion/core/extension/i_obj.h"
+#include "motion/core/extension/i_obj_kin.h"
 
 #include "motion/jobs/ext_dep_mgr.h"
 #include "motion/base/interface/i_obj_factory.h"
-#include "motion/core/extension/i_obj.h"
 #include "motion/core/internal/i_obj_master.h"
 #include "motion/jobs/interface/i_cmd.h"
 #include "motion/jobs/interface/i_cmd_frame.h"
-#include "motion/jobs/interface/i_kin_cmd.h"
-#include "motion/core/extension/i_kin_data.h"
-#include "motion/core/extension/i_obj_kin.h"
-
-#include "motion/kinematics/defines/kin_basic_types.h"
-
 #include "motion/jobs/interface/i_geometry_read.h"
+#include "motion/jobs/interface/i_kin_cmd.h"
 
 #include "job_obj_mcs.h"
 #include "motion/kinematics/interface/euler_angle.h"
@@ -231,7 +230,7 @@ JobResult JobObjMCS::registerOutputs(IJobDataHandler *handler)
 
   // outputs of geometry joblist
   result.push_back(KinematicsPos::registerPublish(handler, GEO_JOBLIST_SECTIONS[m_powIdx], "JobObjMCS::bwdTrafo()", &m_acsPosExec));
-  
+
   if (m_powIdx == static_cast<int>(motion::core::joint_trafo::JntTrafoType::ORIENTATION))
   {
     result.push_back(KinematicsPos::registerPublish(handler, &SectionNameList::g_geometryFwdAxisOri, "JobObjMCS::calOriFromAxValues()", &m_poseWithOri));
@@ -271,6 +270,7 @@ JobResult JobObjMCS::registerInputs(IJobDataHandler *handler)
 
   result.push_back(resultCartesian);
   result.push_back(ICmdPtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjMCS::registerInputs()", m_cmd));
+  result.push_back(ObjKinCfg::registerRead(handler, &SectionNameList::g_setAxisHints, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjMCS::determineAxisHints()", m_kinCfg));
   result.push_back(KinPoseCapACSJD::registerRead(handler, &SectionNameList::g_initJointTrafo, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjMCS::initTrafo()", m_kinPoseCapACS));
   result.push_back(KinPoseCapMCSJD::registerReadMutable(handler, &SectionNameList::g_initJointTrafo, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjMCS::cmdInitTrafo()", m_kinPoseCapMCSPtr));
   result.push_back(KinPoseCapWCSJD::registerReadMutable(handler, &SectionNameList::g_initJointTrafo, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjMCS::cmdInitTrafo()", m_kinPoseCapWCSPtr));
@@ -280,7 +280,7 @@ JobResult JobObjMCS::registerInputs(IJobDataHandler *handler)
   KinStartPos::registerRead(handler, &SectionNameList::g_initJointTrafo, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjMCS::initTrafo()", m_startPosACS);
   cmd::CmdKinPosition::registerRead(handler, &SectionNameList::g_setCmdEndPosACS, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjMCS::cmdInit()", m_endPosACS);
   IGeometryReadPtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjMCS::initPathLinesJob()", m_geoIF);
-  OriDir1D::registerRead(handler, &job::SectionNameList::g_getAbsEndPos, job::SectionMatchMode::MATCH_SECTION_EXACT, "JobObjMCS::determineAbsEndPos()", m_oriDir1D);
+  OriMode1DJD::registerRead(handler, &job::SectionNameList::g_setAxisHints, job::SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjMCS::determineAxisHints()", m_oriMode1D);
   motion::core::KinCapabilities::registerRead(handler, &job::SectionNameList::g_posACSReady, motion::core::job::SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjMCS::fwdTrafoWCS()", m_capabilities);
 
   // check, how the MCS job object should behave
@@ -333,7 +333,7 @@ motion::core::IAmCreatable * JobObjMCS::createNew() const
   return new JobObjMCS();
 }
 
-motion::core::IAmCreatable::IDType JobObjMCS::getID() const 
+motion::core::IAmCreatable::IDType JobObjMCS::getID() const
 {
   return "motion::core::job::JobObjMCS";
 }
@@ -425,9 +425,23 @@ bool JobObjMCS::getPOW(const char* trafoName, motion::core::joint_trafo::JntTraf
   return true;
 }
 
-JobResult JobObjMCS::bwdTrafo(const job::JobListContext &context)
+TrafoHints JobObjMCS::adjustedForOffsets(const TrafoHints& hints)
+{
+  TrafoHints adjustedHints = hints;
+  for (std::size_t i = 0; i < MAX_AXES_PER_KIN; ++i)
+  {
+    if (!hints.m_hintValid[i]) continue;
+    assert(((m_dirFactor[i] == 1.0) || (m_dirFactor[i] == -1.0)) && "dirFactor must be +1 or -1");
+    adjustedHints.m_values[i] = (hints.m_values[i] * m_dirFactor[i]) - m_axsOffsets[i];
+  }
+
+  return adjustedHints;
+}
+
+JobResult JobObjMCS::bwdTrafo(const job::JobListContext& context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
   if (!work)
   {
     // in fact an critical error, because this is an unexpected type
@@ -435,7 +449,8 @@ JobResult JobObjMCS::bwdTrafo(const job::JobListContext &context)
   }
 
   motion::core::cmd::KinPose acsPos;
-  auto res = bwdTrafo(work->get(), acsPos);
+  auto areHintsGiven = additionalData && additionalData->get().m_hints.has_value();
+  auto res = areHintsGiven ? bwdTrafo(work->get(), acsPos, additionalData->get().m_hints.value()) : bwdTrafo(work->get(), acsPos);
   if (jobStatusFailed(res))
   {
     return res;
@@ -444,32 +459,90 @@ JobResult JobObjMCS::bwdTrafo(const job::JobListContext &context)
   return JobResult::STS_OK;
 }
 
-JobResult JobObjMCS::bwdTrafo(const motion::core::cmd::KinPose& mcsPos, motion::core::cmd::KinPose &acsPos)
+JobResult JobObjMCS::bwdTrafo(const motion::core::cmd::KinPose& mcsPos, motion::core::cmd::KinPose& acsPos)
 {
+  // We could use the bwdTrafo(const cmd::KinPose& mcsPos, cmd::KinPose& acsPos, const TrafoHints& hints) overload, passing m_bwdTrafoHints, here.
+  // However, this is an optimized version that uses what we were able to precompute once.
+
   // m_trafo has to be set here!
   acsPos = mcsPos;
   joint_trafo::JntTrafoResult jtResult;
-  if (m_validHints)
-  {
-    const_cast<motion::core::cmd::KinPose&>(mcsPos).m_axes[m_oriAxIdx] = m_hintValue;
-    jtResult = m_trafo->bwdTrafo(mcsPos, acsPos, m_localData, m_hintMeanings);
-  }
-  else
+
+  if (m_bwdTrafoHintCount == 0)
   {
     jtResult = m_trafo->bwdTrafo(mcsPos, acsPos, m_localData);
   }
+  else
+  {
+    auto& mcsPosAxes = const_cast<motion::core::cmd::KinPose&>(mcsPos).m_axes;
+    for (std::uint32_t hintNumber = 0; hintNumber < m_bwdTrafoHintCount; ++hintNumber)
+    {
+      const auto hintIndex = m_bwdTrafoHintIndices[hintNumber];
+      mcsPosAxes[hintIndex] = m_bwdTrafoHints.m_values[hintIndex];
+    }
+
+    jtResult = m_trafo->bwdTrafo(mcsPos, acsPos, m_localData, m_bwdTrafoHintMeanings);
+  }
+
   if (joint_trafo::jntTrafoStatusFailed(jtResult))
   {
     return (jtResult == joint_trafo::JntTrafoResult::ERR_UNREACHABLE) ? JobResult::ERR_TRAFO_UNREACHABLE : JobResult::ERR_MATH;
   }
 
-  auto& axes = acsPos.m_axes;
+  auto& acsPosAxes = acsPos.m_axes;
   for (std::uint32_t i = 0; i < MAX_AXES_PER_KIN; ++i)
   {
-    axes[i] += m_axsOffsets[i];
+    acsPosAxes[i] += m_axsOffsets[i];
     if (m_pow == joint_trafo::JntTrafoType::BASE)
     {
-      axes[i] *= m_dirFactor[i];
+      acsPosAxes[i] *= m_dirFactor[i];
+    }
+  }
+
+  return JobResult::STS_OK;
+}
+
+JobResult JobObjMCS::bwdTrafo(const cmd::KinPose& mcsPos, cmd::KinPose& acsPos, const TrafoHints& hints)
+{
+  // m_trafo has to be set here!
+  acsPos = mcsPos;
+  joint_trafo::JntTrafoResult jtResult;
+
+  if (std::none_of(std::begin(hints.m_hintValid), std::end(hints.m_hintValid), [](const bool valid) { return valid; }))
+  {
+    jtResult = m_trafo->bwdTrafo(mcsPos, acsPos, m_localData);
+  }
+  else
+  {
+    cmd::AxisInfo hintMeanings[MAX_AXES_PER_KIN] {};
+    memcpy(hintMeanings, m_axisInfo, sizeof(hintMeanings));
+    TrafoHints adjustedHints = adjustedForOffsets(hints); // consider axis offset and direction for hints
+
+    auto& mcsPosAxes = const_cast<motion::core::cmd::KinPose&>(mcsPos).m_axes;
+    for (size_t hintIndex = 0; hintIndex < MAX_AXES_PER_KIN; ++hintIndex)
+    {
+      if (adjustedHints.m_hintValid[hintIndex])
+      {
+        hintMeanings[hintIndex] = cmd::AxisInfo::TRAFO_META_HINT;
+        mcsPosAxes[hintIndex] = adjustedHints.m_values[hintIndex];
+      }
+    }
+
+    jtResult = m_trafo->bwdTrafo(mcsPos, acsPos, m_localData, hintMeanings);
+  }
+
+  if (joint_trafo::jntTrafoStatusFailed(jtResult))
+  {
+    return (jtResult == joint_trafo::JntTrafoResult::ERR_UNREACHABLE) ? JobResult::ERR_TRAFO_UNREACHABLE : JobResult::ERR_MATH;
+  }
+
+  auto& acsPosAxes = acsPos.m_axes;
+  for (std::uint32_t i = 0; i < MAX_AXES_PER_KIN; ++i)
+  {
+    acsPosAxes[i] += m_axsOffsets[i];
+    if (m_pow == joint_trafo::JntTrafoType::BASE)
+    {
+      acsPosAxes[i] *= m_dirFactor[i];
     }
   }
 
@@ -537,34 +610,175 @@ JobResult JobObjMCS::initTrafo()
   return cmdInitTrafo();
 }
 
-JobResult JobObjMCS::determineAxisHints()
+bool JobObjMCS::doHintsImplyJump(const TrafoHints& hints, size_t& jumpingAxisIndex, double& jumpDistance) const
 {
-  if (m_geoIF && m_oriDir1D && (m_pow == joint_trafo::JntTrafoType::ORIENTATION))
+  if (!m_geoIF)
   {
-    if ((m_oriDir1D->get() == cmd::AddAttributes::NEG_ROT_DIR) ||
-        (m_oriDir1D->get() == cmd::AddAttributes::POS_ROT_DIR))
+    return true;
+  }
+  auto geo = m_geoIF->get();
+
+  cmd::KinPose startPosePCS;
+  if (jobStatusFailed(geo->getGeoKinPoseStart(startPosePCS)))
+  {
+    return true;
+  }
+  cmd::KinPose startPoseACSUsingHints;
+  if (jobStatusFailed(m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(startPosePCS, startPoseACSUsingHints, {.m_hints = hints}, cmd::CoordSys::PCS, cmd::CoordSys::ACS)))
+  {
+    return true;
+  }
+
+  auto kinPoseInfo = geo->getKinPoseInfo();
+  for (size_t i = 0; i < MAX_AXES_PER_KIN; i++)
+  {
+    if (kinPoseInfo.m_axisInfo[i] == cmd::AxisInfo::TRAFO_MEMBER)
     {
-      auto geo = m_geoIF->get();
-      double length;
-      geo->getGeoIpoLength(length);
-      cmd::KinPose idmPosePCS;
-      geo->getGeoKinPoseFromIpoParam(0.5 * length, idmPosePCS);
-
-      cmd::KinPose hintPoseACS;
-      m_cmd->get()->toIKinCmd()->runBwdTrafoJobList(idmPosePCS, hintPoseACS, cmd::CoordSys::PCS, cmd::CoordSys::ACS);
-      m_validHints = true;
-
-      auto kinPoseInfo = geo->getKinPoseInfo();
-      memcpy(m_hintMeanings, kinPoseInfo.m_axisInfo, sizeof(m_hintMeanings));
-      auto axisMap = m_mcsData.m_parameters->m_axisIndex;
-      if (1 == axisMap.size())
-      {
-        m_oriAxIdx = static_cast<std::uint16_t>(axisMap.begin()->second);
-        m_hintMeanings[m_oriAxIdx] = cmd::AxisInfo::TRAFO_META_HINT;
-        m_hintValue = hintPoseACS.m_axes[m_oriAxIdx];
+      if (std::abs(startPoseACSUsingHints.m_axes[i] - m_startPosACS->get().m_axes[i]) > motion::core::STD_EPS)
+      { // Jump detected
+        jumpingAxisIndex = i;
+        jumpDistance = std::abs(startPoseACSUsingHints.m_axes[i] - m_startPosACS->get().m_axes[i]);
+        return true;
       }
     }
   }
+  return false;
+}
+
+bool JobObjMCS::hintsInfluenceEndPose(const TrafoHints& hints) const
+{
+  if (!m_geoIF)
+  {
+    return true;
+  }
+  auto geo = m_geoIF->get();
+
+  cmd::KinPose endPosePCS;
+  if (jobStatusFailed(geo->getGeoKinPoseEnd(endPosePCS)))
+  {
+    return true;
+  }
+  cmd::KinPose endPoseACSWithoutHints;
+  if (jobStatusFailed(m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(endPosePCS, endPoseACSWithoutHints, {.m_hints = TrafoHints {}}, cmd::CoordSys::PCS, cmd::CoordSys::ACS)))
+  {
+    return true;
+  }
+  cmd::KinPose endPoseACSUsingHints;
+  if (jobStatusFailed(m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(endPosePCS, endPoseACSUsingHints, {.m_hints = hints}, cmd::CoordSys::PCS, cmd::CoordSys::ACS)))
+  {
+    return true;
+  }
+
+  auto kinPoseInfo = geo->getKinPoseInfo();
+  for (size_t i = 0; i < MAX_AXES_PER_KIN; i++)
+  {
+    if (kinPoseInfo.m_axisInfo[i] == cmd::AxisInfo::TRAFO_MEMBER)
+    {
+      if (std::abs(endPoseACSUsingHints.m_axes[i] - endPoseACSWithoutHints.m_axes[i]) > motion::core::STD_EPS)
+      { // Endposes differ, so hints are needed
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+JobResult JobObjMCS::determineAxisHints()
+{
+  m_bwdTrafoHints = {};
+  m_bwdTrafoHintCount = 0;
+  if (!m_geoIF || !m_startPosACS || !m_oriMode1D)
+  { // We cannot confidently set hints when we do not know the original start position
+    return JobResult::STS_OK;
+  }
+  // If oriMode is not default either we set it and know there will not be problems or the user specified it.
+  // In the latter case we need to signal to the user the specified direction causes issues.
+  auto okOr = [oriMode = m_oriMode1D](JobResult res) { return oriMode->get() == cmd::OriMode::DEFAULT ? JobResult::STS_OK : res; };
+  auto geo = m_geoIF->get();
+  auto oriCap = geo->getKinCapInfo().m_oriCap;
+  auto has1DOriCap = (oriCap == cmd::OriCap::ORI_1D_X) || (oriCap == cmd::OriCap::ORI_1D_Y) || (oriCap == cmd::OriCap::ORI_1D_Z);
+  if (!has1DOriCap)
+  {
+    return JobResult::STS_OK;
+  }
+
+  double length;
+  JobResult res = geo->getGeoIpoLength(length);
+  if (jobStatusFailed(res))
+  {
+    return okOr(res);
+  }
+
+  cmd::KinPose idmPosePCS;
+  res = geo->getGeoKinPoseFromIpoParam(0.5 * length, idmPosePCS);
+  if (jobStatusFailed(res))
+  {
+    return okOr(res);
+  }
+
+  cmd::KinPose hintPoseACS;
+  res = m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(idmPosePCS, hintPoseACS, {.m_hints = TrafoHints{}}, cmd::CoordSys::PCS, cmd::CoordSys::ACS);
+  if (jobStatusFailed(res))
+  {
+    return okOr(res);
+  }
+
+  cmd::KinPose endPosePCS;
+  res = geo->getGeoKinPoseEnd(endPosePCS);
+  if (jobStatusFailed(res))
+  {
+    return okOr(res);
+  }
+
+  auto kinPoseInfo = geo->getKinPoseInfo();
+  memcpy(m_axisInfo, kinPoseInfo.m_axisInfo, sizeof(m_axisInfo));
+  memcpy(m_bwdTrafoHintMeanings, m_axisInfo, sizeof(m_bwdTrafoHintMeanings));
+
+  TrafoHints hints;
+  std::uint32_t hintCount = 0;
+  for (size_t i = 0; i < MAX_AXES_PER_KIN; i++)
+  {
+    if (kinPoseInfo.m_axisInfo[i] == cmd::AxisInfo::TRAFO_MEMBER)
+    {
+      hints.m_values[i] = hintPoseACS.m_axes[i];
+      hints.m_hintValid[i] = true;
+      if (static_cast<int>(m_capaJobData->getRef().m_jointTrafoAxes[i]) == static_cast<int>(m_pow))
+      {
+        m_bwdTrafoHintMeanings[i] = cmd::AxisInfo::TRAFO_META_HINT;
+        m_bwdTrafoHintIndices[hintCount++] = static_cast<std::uint32_t>(i); // will be used to identify which of the hints are relevant to the current pow
+      }
+    }
+  }
+
+  if (!hintsInfluenceEndPose(hints)) // we do not need the hints
+  {
+    return JobResult::STS_OK;
+  }
+
+  double jumpDistance;
+  size_t jumpingAxisIndex;
+  if (doHintsImplyJump(hints, jumpingAxisIndex, jumpDistance))
+  {
+    if (m_oriMode1D->get() != cmd::OriMode::DEFAULT)
+    {
+      std::string jumpingAxisName {"Unknown"};
+      for (auto axis : m_kinCfg->get()->getKinAxsNames())
+      {
+        if (jumpingAxisIndex == static_cast<size_t>(*m_kinCfg->get()->getKinAxsMeaning(axis)))
+        {
+          jumpingAxisName = axis;
+          break;
+        }
+      }
+      m_dia->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDOPT_MCS, DETAILED_DIAG_JOINT_TRAFO_ORIDIR_IMPLIES_JUMP, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__, "Jumping axis %s, jumping distance %f", jumpingAxisName.c_str(), jumpDistance);
+    }
+
+    return okOr(JobResult::ERR_TRAFO_UNREACHABLE);
+  }
+
+  m_bwdTrafoHintCount = hintCount;  // store full hints in case we need them later
+  // consider axis offset and direction for hints
+  m_bwdTrafoHints = adjustedForOffsets(hints);
   return JobResult::STS_OK;
 }
 
@@ -625,7 +839,7 @@ JobResult JobObjMCS::cmdInitTrafo()
     }
   }
 
- //check if the ACS position is already set in job data container 
+  //check if the ACS position is already set in job data container
   if (!m_jobContainer.get().m_isAcsPosSet)
   {
     if (m_startPosACS)
@@ -650,9 +864,9 @@ JobResult JobObjMCS::cmdInitTrafo()
     }
     m_jobContainer.getRef().m_isAcsPosSet = true;
   }
-  
+
   std::memcpy(startPosACS, m_jobContainer.get().m_acsPos, sizeof(startPosACS));
-  
+
   if (m_cmdKinPose)
   {
     // insert the found trafo hints into the axes array
@@ -673,7 +887,7 @@ JobResult JobObjMCS::cmdInitTrafo()
   struct CapaElements
   {
     joint_trafo::Capability m_toRead;
-    const char* m_errTxt;
+    const char* m_errTxt {};
     std::pair<cmd::PosCap*, cmd::OriCap*> m_dest;
   };
   auto& destStruct = m_capaJobData->getRef().m_capAll[m_powIdx];
@@ -686,7 +900,7 @@ JobResult JobObjMCS::cmdInitTrafo()
   for (const auto& elm : CAPA_ELEMENTS)
   {
     auto result = elm.m_dest.first ? joint_trafo::CapabilityHelper::getCapability(allCapabilities, elm.m_toRead, *elm.m_dest.first) :
-                                     joint_trafo::CapabilityHelper::getCapability(allCapabilities, elm.m_toRead, *elm.m_dest.second);
+      joint_trafo::CapabilityHelper::getCapability(allCapabilities, elm.m_toRead, *elm.m_dest.second);
     if (joint_trafo::jntTrafoStatusFailed(result))
     {
       MOTION_CORE_TRACE_ERROR("Can't get capability %s of joint transformation %s! Error code: 0x%x", elm.m_errTxt, m_trafo->getID(), result);
@@ -697,12 +911,12 @@ JobResult JobObjMCS::cmdInitTrafo()
   if (destStruct.m_posCapIn != cmd::PosCap::NO_POS)
   {
     if (m_kinPoseCapMCSPtr->get().m_posCap != cmd::PosCap::NO_POS)
-    { 
+    {
       MOTION_CORE_TRACE_ERROR("PosCap is to be set again, but could only be set by one joint trafo instance. Previous PosCap: %u ; Current PosCap: %u ; Current POW: %u",
                               m_kinPoseCapMCSPtr->get().m_posCap, destStruct.m_posCapIn, m_powIdx);
       // todo: DETAILED_DIAG_MCS_ORI_TRAFO_INVALID or better new diag code with base and ori not fit?
       m_dia->clear();
-      m_dia->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDOPT_MCS, DETAILED_DIAG_MCS_ORI_TRAFO_INVALID,m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__);
+      m_dia->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDOPT_MCS, DETAILED_DIAG_MCS_ORI_TRAFO_INVALID, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__);
       return JobResult::ERR_INVALID_PARAMETER;
     }
     m_kinPoseCapMCSPtr->getRef().m_posCap = destStruct.m_posCapIn;
@@ -743,15 +957,15 @@ JobResult JobObjMCS::cmdInitTrafo()
     {
       m_dia->clear();
       m_dia->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_FWD_TRAFO_JOBLIST, DETAILED_DIAG_JOINT_TRAFO_POS_LIMIT_EXCEEDED,
-                      m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__);
+                        m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__);
       return JobResult::ERR_TRAFO_UNREACHABLE;
     }
 
     // this should not happen normally
     m_dia->clear();
     m_dia->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_FWD_TRAFO_JOBLIST, DETAILED_DIAG_GENERAL_ERROR,
-                    m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__,
-                    "Command initialisation of joint trafo failed! Error 0x0%x", res);
+                      m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__,
+                      "Command initialisation of joint trafo failed! Error 0x0%x", res);
     return JobResult::ERR_NOK;
   }
 
@@ -988,7 +1202,7 @@ JobResult JobObjMCS::calcOriFromAxValues(const job::JobListContext& context)
     }
     work->set(poseWithOri);
   }
-  
+
   return JobResult::STS_OK;
 }
 
@@ -1033,8 +1247,8 @@ JobResult JobObjMCS::removeOriFromPose(const job::JobListContext& context)
 JobResult motion::core::job::JobObjMCS::bwdTrafoWCS(const JobListContext& context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
-  auto addDataBitField = AddDataForTrafoJobListJD::safeCast(context.m_addData);
-  if (!work || !addDataBitField)
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
+  if (!work || !additionalData)
   {
     // in fact an critical error, because this is an unexpected type
     return JobResult::ERR_INVALID_PARAMETER;
@@ -1042,7 +1256,7 @@ JobResult motion::core::job::JobObjMCS::bwdTrafoWCS(const JobListContext& contex
   motion::core::cmd::KinPose mcsPos {work->getRef()};
 
   // check if the active or full capabilities should be used for transformation
-  cmd::KinCapabilitiesT cap = determineCapForTrafo(addDataBitField->get(), m_capabilities->get());
+  cmd::KinCapabilitiesT cap = determineCapForTrafo(additionalData->get().m_options, m_capabilities->get());
 
   auto res = m_wcsCoordSys->bwdTrafoWCS(work->getRef(), mcsPos, cap);
 
@@ -1057,8 +1271,8 @@ JobResult motion::core::job::JobObjMCS::bwdTrafoWCS(const JobListContext& contex
 JobResult motion::core::job::JobObjMCS::fwdTrafoWCS(const JobListContext& context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
-  auto addDataBitField = AddDataForTrafoJobListJD::safeCast(context.m_addData);
-  if (!work || !addDataBitField)
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
+  if (!work || !additionalData)
   {
     // in fact an critical error, because this is an unexpected type
     return JobResult::ERR_INVALID_PARAMETER;
@@ -1066,7 +1280,7 @@ JobResult motion::core::job::JobObjMCS::fwdTrafoWCS(const JobListContext& contex
   motion::core::cmd::KinPose wcsPos {work->getRef()};
 
   // check if the active or full capabilities should be used for transformation
-  cmd::KinCapabilitiesT cap = determineCapForTrafo(addDataBitField->get(), m_capabilities->get());
+  cmd::KinCapabilitiesT cap = determineCapForTrafo(additionalData->get().m_options, m_capabilities->get());
 
   auto res = m_wcsCoordSys->fwdTrafoWCS(work->getRef(), wcsPos, cap);
 

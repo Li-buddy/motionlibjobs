@@ -70,6 +70,8 @@ const std::map<cmd::CmdOptType, std::string> TestCmdDefs::s_testDataCmdOptType{
   { cmd::CmdOptType::CMD_OPT_TOOL_LENGTHS,     "ToolLengths" },
   { cmd::CmdOptType::CMD_OPT_TOOL_SELECT,      "ToolSelect" },
   { cmd::CmdOptType::CMD_OPT_RADIAL_ACC_LIMIT, "RadialAccLimit" },
+  { cmd::CmdOptType::CMD_OPT_RETRACE,          "Retrace" },
+  { cmd::CmdOptType::CMD_OPT_RETRACE_GENERATED,"RetraceGenerated" },
 
   { cmd::CmdOptType::CMD_OPT_UNDEF ,          "undef" },
   { static_cast<cmd::CmdOptType>( 12345 ),    "" },
@@ -160,6 +162,11 @@ const std::map<cmd::kin::KinCmdType, std::string> TestCmdDefs::s_testDataKinCmdT
   { cmd::kin::KinCmdType::KIN_CMD_MOVE_HALF_JUMP,        "KinCmdMoveHalfJump"},
   { cmd::kin::KinCmdType::KIN_CMD_START_ASUB,            "KinCmdStartASUB" },
   { cmd::kin::KinCmdType::KIN_CMD_REENTRY,               "KinCmdReEntry" },
+  { cmd::kin::KinCmdType::KIN_CMD_RETRACE_START,         "KinCmdRetraceStart" },
+  { cmd::kin::KinCmdType::KIN_CMD_RETRACE_MOVE,          "KinCmdRetraceMove" },
+  { cmd::kin::KinCmdType::KIN_CMD_RETRACE_MOVE_ABORT,    "KinCmdRetraceMoveAbort" },
+  { cmd::kin::KinCmdType::KIN_CMD_RETRACE_CONTROL,       "KinCmdRetraceControl" },
+
 
   { static_cast<cmd::kin::KinCmdType>( 12345 ), "" },
 };
@@ -181,6 +188,8 @@ const std::map<cmd::kin::KinCmdOptType, std::string> TestCmdDefs::s_testDataKinC
   { cmd::kin::KinCmdOptType::KIN_CMD_OPT_TOOL_LENGTHS,    "ToolLengths" },
   { cmd::kin::KinCmdOptType::KIN_CMD_OPT_TOOL_SELECT,     "ToolSelect" },
   { cmd::kin::KinCmdOptType::KIN_CMD_OPT_RADIAL_ACC_LIMIT, "RadialAccLimit" },
+  { cmd::kin::KinCmdOptType::KIN_CMD_OPT_RETRACE,         "Retrace" },
+  { cmd::kin::KinCmdOptType::KIN_CMD_OPT_RETRACE_GENERATED, "RetraceGenerated" },
 
   { static_cast<cmd::kin::KinCmdOptType>( 12345 ), "" },
 };
@@ -295,19 +304,37 @@ const std::map<motion::core::cmd::CmdResult, std::string> TestCmdDefs::s_testDat
   {static_cast<cmd::CmdResult>(1000)            ,"Unknown command status"},
 };
 
-const std::map<cmd::ReEntryApproach, std::string >TestCmdDefs::s_testDataReEntryApproach {
-  {cmd::ReEntryApproach::START_POINT            ,"START_POINT"  },
-  {cmd::ReEntryApproach::INTERRUPT_LENGTH_POINT ,"INTERRUPT_LENGTH_POINT"  },
-  {cmd::ReEntryApproach::INTERRUPT_PERCENT_POINT,"INTERRUPT_PERCENT_POINT"},
-  {cmd::ReEntryApproach::END_POINT              ,"END_POINT"    },
-  {static_cast<cmd::ReEntryApproach>(1000)      , "UNDEF"        }
+const std::map<cmd::ReEntryApproach, std::string> TestCmdDefs::s_testDataReEntryApproach {
+  {cmd::ReEntryApproach::START_POINT       ,"START_POINT"       },
+  {cmd::ReEntryApproach::INTERRUPTED_POINT ,"INTERRUPTED_POINT" },
+  {cmd::ReEntryApproach::END_POINT         ,"END_POINT"         },
+  {static_cast<cmd::ReEntryApproach>(1000) , "UNDEF"            }
+};
+
+const std::map<cmd::ReEntryMode, std::string> TestCmdDefs::s_testDataReEntryMode {
+  {cmd::ReEntryMode::ASUB,      "ASUB"},
+  {cmd::ReEntryMode::RETRACE,   "RETRACE"},
+  {cmd::ReEntryMode::PRERUN,    "PRERUN"},
+  {static_cast<cmd::ReEntryMode>(1000), ""}
+};
+
+const std::map<cmd::KinCmdRetraceMoveDir, std::string> TestCmdDefs::s_testDataRetraceMoveDir {
+  {cmd::KinCmdRetraceMoveDir::FORWARD,            "FORWARD"},
+  {cmd::KinCmdRetraceMoveDir::BACKWARD,           "BACKWARD"},
+  {static_cast<cmd::KinCmdRetraceMoveDir>(1000),  ""}
+};
+
+const std::map<cmd::KinCmdRetraceStep, std::string> TestCmdDefs::s_testDataRetraceStep {
+  {cmd::KinCmdRetraceStep::DEACTIVATE_RETRACE,  "DEACTIVATE_RETRACE"},
+  {cmd::KinCmdRetraceStep::DO_REENTRY,          "DO_REENTRY"},
+  {cmd::KinCmdRetraceStep::CONTINUE_MAIN,       "CONTINUE_MAIN"},
+  {static_cast<cmd::KinCmdRetraceStep>(1000),   ""}
 };
 
 const std::map<std::string, cmd::ReEntryApproach> TestCmdDefs::s_testDataReEntryApproachRev {
-  {"START_POINT"            , cmd::ReEntryApproach::START_POINT },
-  {"INTERRUPT_LENGTH_POINT" , cmd::ReEntryApproach::INTERRUPT_LENGTH_POINT },
-  {"INTERRUPT_PERCENT_POINT", cmd::ReEntryApproach::INTERRUPT_PERCENT_POINT},
-  {"END_POINT"              , cmd::ReEntryApproach::END_POINT   }
+  {"START_POINT"       , cmd::ReEntryApproach::START_POINT       },
+  {"INTERRUPTED_POINT" , cmd::ReEntryApproach::INTERRUPTED_POINT },
+  {"END_POINT"         , cmd::ReEntryApproach::END_POINT         }
 };
 
 HRESULT TestCmdDefs::doTest()
@@ -355,12 +382,14 @@ HRESULT TestCmdDefs::testAllStringifier( )
   res |= helper->testStringifier<cfg::FeedGroup>( L"feedGroupToString(FeedGroup)", cfg::feedGroupToString, s_testDataFeedGroup );
   res |= helper->testStringifier<cmd::CmdResult>(L"cmdResultToString(CmdResult)", cmd::cmdResultToString, s_testDataCmdResult);
   res |= helper->testStringifier<cmd::ReEntryApproach>(L"reEntryAproachToString(ReEntryApproach)", cmd::reEntryApproachToString, s_testDataReEntryApproach);
+  res |= helper->testStringifier<cmd::ReEntryMode>(L"reentryModeToString(ReEntryMode)", cmd::reentryModeToString, s_testDataReEntryMode);
+  res |= helper->testStringifier<cmd::KinCmdRetraceMoveDir>(L"retraceMoveDirToString(KinCmdRetraceMoveDir)", cmd::retraceMoveDirToString, s_testDataRetraceMoveDir);
+  res |= helper->testStringifier<cmd::KinCmdRetraceStep>(L"retraceStepToString(KinCmdRetraceStep)", cmd::retraceStepToString, s_testDataRetraceStep);
 
   res |= helper->testUnstringifier<cmd::CmdOptPermType>( L"stringToCmdOptPermType()", cmd::stringToCmdOptPermType, s_testDataCmdOptPermTypeRev );
   res |= helper->testUnstringifier<cmd::CmdJogDir>( L"stringToDirection()", cmd::stringToDirection, s_testDataCmdJogDirRev );
   res |= helper->testUnstringifier<cmd::kin::CmdTargetCOS>(L"stringToCmdTargetCOS()", cmd::kin::stringToCmdTargetCOS, s_testDataTargetCOSRev);
   res |= helper->testUnstringifier<cmd::CmdHomingDir>( L"stringToHomingDirection()", cmd::stringToHomingDirection, s_testDataCmdHomingDirRev );
-  res |= helper->testUnstringifier<cmd::ReEntryApproach>(L"stringToReEntryAproach", cmd::stringToReEntryApproach, s_testDataReEntryApproachRev);
   log( L"\n" );
   return res;
 }

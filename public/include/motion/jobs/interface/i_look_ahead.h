@@ -77,7 +77,7 @@ namespace motion
         //! @param[in]     myCmd           pointer to the own command (required to determine the preparation level and other stuff)
         virtual void init(cmd::ICmd* myCmd) = 0;
 
-        //! @brief Add commands to the toPrepareList of the motion object
+        //! @brief Add commands to the toPrepareList of the motion object. Resets the results of getPrepCnt() and getNewestCmd() on every call.
         //! 
         //! @param[in]     cnt             number of commands (including prepCmd) to be prepared (to the same preparation level as myCmd)
         //! @param[in]     startCmd        pointer to a command, that is the start point for the look ahead; when not set, it starts with myCmd (from init())
@@ -118,8 +118,17 @@ namespace motion
         //! @return the number of successful prepared commands after a requireCmds call
         virtual std::size_t getPrepCnt() const = 0;
 
-        //! @brief get the pointer to the last successful prepared command (especially useful when ERR_DATA_NOT_EXIST was returned)
-        //! @return the pointer to the last successful prepared command
+        //! @brief get the pointer to the newest command, that was already prepared enough by the last requireCmds() call
+        //!
+        //! The result refers to the last call of requireCmds() / requireAndGetNextData() / requireAndGetData() and is
+        //! reset by every one of them (and by init()). Only the consecutive commands directly following startCmd, that
+        //! are all prepared far enough, are counted (counting ends at the first command that is not yet prepared far enough),
+        //! so getNewestCmd() is the getPrepCnt()-th command behind startCmd.
+        //!
+        //! @note   After requireAndGetNextData() returned STS_OK, this is exactly the command that owns the returned
+        //!         JobDataHandler. It is therefore safe to use both together, and it is guaranteed to be exactly one
+        //!         command behind startCmd (which makes it usable as the startCmd of a following look ahead step).
+        //! @return the pointer to the newest prepared command, or nullptr when no command was prepared
         virtual cmd::ICmd* getNewestCmd() const = 0;
 
         //! @brief Set the pointer to the streaming configuration

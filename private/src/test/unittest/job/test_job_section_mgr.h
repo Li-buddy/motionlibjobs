@@ -34,19 +34,19 @@ private: // typedefs
   //! Expected values for a test case.
   struct SectMgrTestExpectedVal
   {
-    motion::core::job::Section* m_expSection; //!< Expected section.
-    std::uint32_t m_expSeq;                        //!< Expected sequence.
-    motion::core::job::JobResult m_expRes;    //!< Expected check result.
+    motion::core::job::Section* m_expSection {}; //!< Expected section.
+    std::uint32_t m_expSeq {};                    //!< Expected sequence.
+    motion::core::job::JobResult m_expRes {};     //!< Expected check result.
   };
 
   //! Test case values.
   struct SectMgrTestCase
   {
-    const wchar_t *m_name;  //!< Name of the test.
-    const char *m_sectList; //!< String with sequence of the sections.
-    motion::core::job::JobResult m_parseRes;        //!< Expected result of reading the sequence.
-    std::array<SectMgrTestExpectedVal, 5> m_expSeq; //!< Array of expected values of a sequence.
-    bool m_dump;  //!< Boolean to turn on debug output for sequence.
+    const wchar_t *m_name {};  //!< Name of the test.
+    const char *m_sectList {}; //!< String with sequence of the sections.
+    motion::core::job::JobResult m_parseRes {};        //!< Expected result of reading the sequence.
+    std::array<SectMgrTestExpectedVal, 5> m_expSeq {}; //!< Array of expected values of a sequence.
+    bool m_dump {};  //!< Boolean to turn on debug output for sequence.
   };
 
 

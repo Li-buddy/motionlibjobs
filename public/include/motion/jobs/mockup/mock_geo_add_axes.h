@@ -14,6 +14,8 @@
 // ---------------------------------------------------------------------------
 // Include Files
 // ---------------------------------------------------------------------------
+#include <algorithm>
+
 #include "motion/jobs/interface/i_geo_add_axes.h"
 
 // ---------------------------------------------------------------------------
@@ -62,7 +64,10 @@ namespace test
 
     ::motion::core::job::JobResult setGeoAddAxesStart(const double* /*newAddAxesPos*/) override { return m_jobResult; }
     ::motion::core::job::JobResult setGeoAddAxesEnd(const double* /*newAddAxesPos*/) override { return m_jobResult; }
-    void setAddAxesTypeInfo(const ::motion::core::cmd::AxisInfo* /*addAxesType*/) override {}
+    void setAddAxesTypeInfo(const ::motion::core::cmd::AxisInfo* addAxesType) override
+    {
+      std::copy(addAxesType, addAxesType + ::motion::core::MAX_AXES_PER_KIN, m_axisInfo);
+    }
     void setDirty() override {}
 
 

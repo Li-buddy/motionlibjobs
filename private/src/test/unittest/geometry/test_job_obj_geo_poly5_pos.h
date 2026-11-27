@@ -73,16 +73,16 @@ private: // types
 
   struct TestCases
   {
-    const wchar_t* m_name;                           ///< Name of the test case
-    motion::core::cmd::KinPose m_startPos;           ///< INPUT: start position of insert command
-    motion::core::cmd::KinPose m_endPos;             ///< INPUT: end position of insert command
-    motion::core::cmd::KinPose m_startDeriv1;        ///< INPUT: 1. order deriv at start position
-    motion::core::cmd::KinPose m_startDeriv2;        ///< INPUT: 2. order deriv at start position
-    motion::core::cmd::KinPose m_endDeriv1;          ///< INPUT: 1. order deriv at end position
-    motion::core::cmd::KinPose m_endDeriv2;          ///< INPUT: 2. order deriv at end position
-    double m_curveLength;                            ///< INPUT: maximum curve length
+    const wchar_t* m_name {};                        ///< Name of the test case
+    motion::core::cmd::KinPose m_startPos {};         ///< INPUT: start position of insert command
+    motion::core::cmd::KinPose m_endPos {};           ///< INPUT: end position of insert command
+    motion::core::cmd::KinPose m_startDeriv1 {};      ///< INPUT: 1. order deriv at start position
+    motion::core::cmd::KinPose m_startDeriv2 {};      ///< INPUT: 2. order deriv at start position
+    motion::core::cmd::KinPose m_endDeriv1 {};        ///< INPUT: 1. order deriv at end position
+    motion::core::cmd::KinPose m_endDeriv2 {};        ///< INPUT: 2. order deriv at end position
+    double m_curveLength {};                          ///< INPUT: maximum curve length
     std::vector<double> m_ipoPos;                    ///< OUTPUT: interpolated position on path
-    motion::core::job::JobResult m_result;           ///< expected result after running the jobs
+    motion::core::job::JobResult m_result {};         ///< expected result after running the jobs
     std::uint32_t m_nofSamples {1};                       ///< number of samples for position log
     bool m_isPosMoveExp {true};                      ///< expected a position move or not
   };

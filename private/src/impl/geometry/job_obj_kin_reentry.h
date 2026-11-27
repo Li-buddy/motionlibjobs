@@ -102,6 +102,7 @@ namespace motion
 
         // **************** Preparation data **************************
         const ObjKinData* m_kinData {};                    ///< (INPUT) kinematics data for updating interpolated coordinate system positions
+        const ObjKinCfg* m_kinCfg {};                      ///< (INPUT) kinematics configuration for default values
         const IObjPtr* m_iObjPtr {};                       ///< (INPUT) Interface of the motion object
         const ICmdPtr* m_cmd {};                           ///< (INPUT) cmd in which this job runs.
 

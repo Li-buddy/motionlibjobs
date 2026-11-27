@@ -120,6 +120,7 @@ HRESULT TestJobSectionMgr::testLocalSectionManager( )
   auto sectionMgr = *sectionMgrPointer;
 
   log( L"\nTry to create a new section manager..." );
+  // cppcheck-suppress redundantAssignment ; the singleton pointer is intentionally replaced for this test
   *sectionMgrPointer = nullptr;
   LOG_TEST_RESULT_SET_PTR( job::SectionManager::getMgr( ), L"\nExpected a new SectionManager!" );
 
@@ -127,6 +128,7 @@ HRESULT TestJobSectionMgr::testLocalSectionManager( )
   delete job::SectionManager::getMgr( );
 
   log( L"\nFinally, restore the saved section manager..." );
+  // cppcheck-suppress redundantAssignment ; restore the singleton pointer after the test
   *sectionMgrPointer = sectionMgr;
 
   log( L"\n--------------------------------- Test 5 End --------------------------------------\n" );
@@ -141,6 +143,7 @@ HRESULT TestJobSectionMgr::testLocalJobDataIDManager( )
   auto jobIDMgr = *jobIDMgrPointer;
 
   log( L"\nTry to create a new job id manager..." );
+  // cppcheck-suppress redundantAssignment ; the singleton pointer is intentionally replaced for this test
   *jobIDMgrPointer = nullptr;
   LOG_TEST_RESULT_SET_PTR( job::JobDataIDMgr::getInstance( ), L"\nExpected a new JobIDManager!" );
 
@@ -148,6 +151,7 @@ HRESULT TestJobSectionMgr::testLocalJobDataIDManager( )
   delete job::JobDataIDMgr::getInstance( );
 
   log( L"\nFinally, restore the saved job id manager..." );
+  // cppcheck-suppress redundantAssignment ; restore the singleton pointer after the test
   *jobIDMgrPointer = jobIDMgr;
 
   log( L"\n--------------------------------- Test 6 End --------------------------------------\n" );

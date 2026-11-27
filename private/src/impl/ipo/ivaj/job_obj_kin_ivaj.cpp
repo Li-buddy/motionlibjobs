@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 #include <algorithm>
 #include <format>
+#include <cassert>
 
 #include "job_obj_kin_ivaj.h"
 #include "raw_ipo_ivaj_defs.h"
@@ -130,10 +131,10 @@ JobResult JobObjKinIVAJ::registerOutputs(IJobDataHandler* handler)
   result.push_back(InterpolatedTime::registerPublish(handler, &SectionNameList::g_execDynamics, "JobObjKinIVAJ::ivajExecutionJob()", &m_ipoTime));
   result.push_back(IZoneMgr::registerPublish(handler, &SectionNameList::g_cmdData, "JobObjKinIVAJ::registerOutputs()", &m_iZoneMgr));
   result.push_back(IJobObjIpoKinPtr::registerPublish(handler, &job::SectionNameList::g_cmdData, "JobObjIpoKin::registerOutputs()", &m_ipoJobObject));
-  result.push_back(cmd::DynamicLimits::registerPublish(handler, &job::SectionNameList::g_prepDynLimits, "JobObjIpoKin::rawIpoJob()", &m_finalLimits));
+  result.push_back(DynamicLimitsAtVelMaxZoneJD::registerPublish(handler, &job::SectionNameList::g_prepDynLimits, "JobObjIpoKin::rawIpoJob()", &m_dynLimAtVelMaxZone));
   result.push_back(AdditionalLimits::registerPublish(handler, &job::SectionNameList::g_prepDynLimits, "JobObjIpoKin::rawIpoJob()", &m_addLimits));
   result.push_back(TotalTimeMinIpoMoveCmdJD::registerPublish(handler, &job::SectionNameList::g_prepDynamics, "JobObjKinIVAJ::ivajPrepareJob()", &m_dTMinIpoMoveCmd));
-  result.push_back(SuppressRawIpoJD::registerPublishMutable(handler, &SectionNameList::g_cmdData, "JobObjKinIVAJ::rawIpoJob()", m_suppressRawIpo));
+  result.push_back(SuppressRawIpoAxisPartJD::registerPublishMutable(handler, &SectionNameList::g_cmdData, "JobObjKinIVAJ::rawIpoJob()", m_suppressRawIpoACS));
 
   auto badRes = std::find_if(result.begin(), result.end(), [](JobResult res) { return jobStatusFailed(res); });
   if (badRes != result.end())
@@ -162,6 +163,7 @@ JobResult JobObjKinIVAJ::registerInputs(IJobDataHandler* handler)
   result.push_back(ICmdPtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjIpoKin::rawIpoJob()", m_cmdPtr));
   result.push_back(KinematicsPos::registerRead(handler, &SectionNameList::g_geometryOutput, SectionMatchMode::MATCH_SECTION_BEFORE, "PathLimitation::calculateLimits()", m_geoIpoPos));
   (void)RequestedPathVelStart::registerRead(handler, &SectionNameList::g_prepDynamics, SectionMatchMode::MATCH_SECTION_BEFORE, "PathLimitation::calculateLimits()", m_reqPathVelStart);
+  (void)BlendingPreCmdJD::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjKinIVAJ::ivajExecutionJob()", m_isBlendingPreCmd);
   result.push_back(VelDriveSLSKinJD::registerRead(handler, &SectionNameList::g_prepDynamics, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjIpoKin::ivajPrepareJob()", m_velKinDriveSLSJD));
   result.push_back(KinFeedrateScalingFactorJD::registerRead(handler, &SectionNameList::g_prepDynLimits, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjIpoKin::rawIpoJob()", m_kinFeedrateScalingFactor));
   result.push_back(IGeometryReadPtr::registerRead(handler, &SectionNameList::g_cmdData, job::SectionMatchMode::MATCH_SECTION_EXACT, "JobObjIpoKin::rawIpoJob()", m_geoReadPtr));
@@ -170,7 +172,6 @@ JobResult JobObjKinIVAJ::registerInputs(IJobDataHandler* handler)
   {
     result.pop_back();
   }
-
   const IJobObjFeedGroupPtr* feedGrpIF {};
   (void)IJobObjFeedGroupPtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjIpoKin::rawIpoJob()", feedGrpIF);
   m_iFeedGroup = feedGrpIF ? feedGrpIF->get() : nullptr;
@@ -180,6 +181,9 @@ JobResult JobObjKinIVAJ::registerInputs(IJobDataHandler* handler)
   {
     return *badRes;
   }
+
+  // all commands with a JobObjKinIVAJ are movement commands, so set this flag here
+  m_cmdPtr->get()->toIKinCmd()->setCmdFlag(cmd::kin::CmdFlag::MOVEMENT_CMD, true);
 
   m_velOvr = &m_kinData->get()->getVelOverrideData();
   m_accOvr = &m_kinData->get()->getAccOverrideData();
@@ -215,7 +219,7 @@ motion::core::ipo::IIpo* JobObjKinIVAJ::getIpoCopy() const
   motion::core::ipo::IIpo* ipo = static_cast<motion::core::ipo::IIpo*>(m_ipoIVAJ->createNew());
 
   // set initial parameters
-  const motion::core::cmd::DynamicLimitsT& param = m_finalLimits.get();
+  const motion::core::cmd::DynamicLimitsT& param = m_dynLimMinOverAllZones;
   //use default value when no jerk is commanded.
   (fabs(param.m_jrkAcc) < motion::core::ipo::STD_JERK_EPS) ? ipo->setCmdMaxJerkAcc(motion::core::ipo::STD_MAX_JERK_VAL) : ipo->setCmdMaxJerkAcc(param.m_jrkAcc);
   (fabs(param.m_jrkDec) < motion::core::ipo::STD_JERK_EPS) ? ipo->setCmdMaxJerkDec(motion::core::ipo::STD_MAX_JERK_VAL) : ipo->setCmdMaxJerkDec(param.m_jrkDec);
@@ -260,25 +264,24 @@ JobResult JobObjKinIVAJ::rawIpoJob()
   {
     return jobRes;
   }
-  m_finalLimits.set(m_cmdDynamicLimits->get());
+  m_dynLimMinOverAllZones = m_cmdDynamicLimits->get();
+  m_dynLimAtVelMaxZone.set(m_cmdDynamicLimits->get());
 
   // check for a very short way; in this case ignore all other stuff and don't create zones; the way is later simple set after one motion cycle
-  if (m_cmdIpoLength < geo::STD_GEO_MIN_CMD_IPO_WAY)
+  cmd::kin::IKinCmd* kinCmd = m_cmdPtr->get()->toIKinCmd();
+  if (kinCmd->getCmdFlag(cmd::kin::CmdFlag::SUSPENDED)  || kinCmd->getCmdFlag(cmd::kin::CmdFlag::ZERO_WAY))
   {
     m_noMotion = true;
     return JobResult::STS_OK;
   }
 
   // motion distance(ipoLength) is greater than minimum → mark as motion command (required for SingleBlock check)
-  if (m_cmdPtr)
-  {
-    m_cmdPtr->get()->getFrame()->setCmdFrameFlag(motion::core::cmd::CmdFrameFlags::MOTION_CMD, true);
-  }
+  m_cmdPtr->get()->getFrame()->setCmdFrameFlag(motion::core::cmd::CmdFrameFlags::MOTION_CMD, true);
 
 
   GeoFunct calcAxesPos = [this](double way, ::motion::core::cmd::KinPose& kinPos, std::optional<motion::core::cmd::PoseT>& poseMCS) {return calcAxesPosForRawIpo(way, kinPos, poseMCS); };
 
-  const ::motion::core::cmd::DynamicLimitsT dynLimitsLoc = m_cmdDynamicLimits->get();
+  const cmd::DynamicLimitsT dynLimitsLoc = m_cmdDynamicLimits->get();
 
   m_cmdZoneLimit.m_velMax = dynLimitsLoc.m_vel;
   m_cmdZoneLimit.m_accMax = dynLimitsLoc.m_acc;
@@ -351,12 +354,16 @@ JobResult JobObjKinIVAJ::rawIpoJob()
   zone.m_effectiveLimits = ::motion::core::ipo::ZoneEffLimits(m_cmdZoneLimit, 0.0, m_cmdIpoLength);
   m_zoneMgr.init(m_cmdPtr->get()->getFrame(),zone);
 
-  if (!m_suppressRawIpo.get()) // skip this part when we not want to split the cmd into multiple zones.
+  const double accRadialLim = m_accRadialLim ? m_accRadialLim->get() : 0.0;
+  // the radial acceleration limit is only effective with a geometry read interface (see PathConstrains::getVelMaxFromAccRadial())
+  const bool accRadialActive = (accRadialLim >= ipo::STD_IPO_EPS_ACC) && m_geoReadPtr;
+
+  if (!m_suppressRawIpoACS.get() || accRadialActive) // skip this part when we not want to split the cmd into multiple zones.
   {
     auto dia = m_iobjPtr->get()->getDiagnosis();
 
     m_rawIpo.init(&m_zoneMgr, calcAxesPos, m_kinAxsCfg->get(), m_kinAxsCfgLim->get(), m_cmdAxsDynFact ? &m_cmdAxsDynFact->get() : nullptr, m_cmdZoneLimit,
-                  m_accRadialLim ? m_accRadialLim->get() : 0.0, m_cmdIpoLength,
+                  accRadialLim, m_suppressRawIpoACS.get(), m_cmdIpoLength,
                   m_iobjPtr->get()->getCycleTime(), dia, pathStartVel, (m_cmdTransLim) ? m_cmdTransLim->get().m_velLimitEnd : 0.0,
                   &m_kinCfg->get()->getKVPairMap(), m_geoReadPtr ? m_geoReadPtr->get() : nullptr);
 
@@ -388,10 +395,11 @@ JobResult JobObjKinIVAJ::rawIpoJob()
     zonePtr->m_phaseEndCond.m_addData.m_cmdTransitionVelMax = (m_cmdTransLim) ? m_cmdTransLim->get().m_velLimitEnd : 0.0;
 
   }
-  
+
 
   // Determined dynamic path limits of first zone for register output.
-  getMinDynLimitsOverAllZones(m_finalLimits.getRef());
+  getMinDynLimitsOverAllZones(m_dynLimMinOverAllZones);
+  getDynLimitsAtVelMaxZone(m_dynLimAtVelMaxZone.getRef());
 
   // Determined additional path limits for dec and jerkDec of first zone for register output.
   m_addLimits.getRef().m_decMaxAxsCfg = m_zoneMgr.getFirstZoneOfCmd()->m_effectiveLimits.m_addLimits.m_decMaxAxsCfg;
@@ -421,17 +429,45 @@ void JobObjKinIVAJ::getMinDynLimitsOverAllZones(motion::core::cmd::DynamicLimits
   }
 }
 
+void JobObjKinIVAJ::getDynLimitsAtVelMaxZone(motion::core::cmd::DynamicLimitsT& res)
+{
+  res.m_vel = 0.0;
+
+  const ipo::Zone* const lastZone = m_zoneMgr.getLastZoneOfCmd();
+  bool hasZone = false;
+  for (const ipo::Zone* zone = m_zoneMgr.getFirstZoneOfCmd(); zone != nullptr; zone = (zone == lastZone) ? nullptr : m_zoneMgr.getNextZone(zone))
+  {
+    hasZone = true;
+    if (zone->m_effectiveLimits.m_velMax > res.m_vel)
+    {
+      res.m_vel = zone->m_effectiveLimits.m_velMax;
+      res.m_acc = zone->m_effectiveLimits.m_accMax;
+      res.m_dec = zone->m_effectiveLimits.m_decMax;
+      res.m_jrkAcc = zone->m_effectiveLimits.m_jrkAccMax;
+      res.m_jrkDec = zone->m_effectiveLimits.m_jrkDecMax;
+    }
+  }
+
+  if (!hasZone)
+  {
+    // fallback with the commanded limits, so that we get meaningful values even if no zone exists
+    res.m_vel = m_cmdZoneLimit.m_velMax;
+    res.m_acc = m_cmdZoneLimit.m_accMax;
+    res.m_dec = m_cmdZoneLimit.m_decMax;
+    res.m_jrkAcc = m_cmdZoneLimit.m_jrkAccMax;
+    res.m_jrkDec = m_cmdZoneLimit.m_jrkDecMax;
+  }
+}
+
 void JobObjKinIVAJ::initVajForSingleBlock(double remainingWay)
 {
-  motion::core::cmd::DynamicLimitsT minLimits = m_finalLimits.get();
-
-  m_ipoVAJSingleStep->setCmdMaxVelocity(minLimits.m_vel);
-  m_ipoVAJSingleStep->setActCmdVelocity(minLimits.m_vel);
-  m_ipoVAJSingleStep->setCmdMaxAcceleration(minLimits.m_acc);
-  m_vajBaseMaxAcc = minLimits.m_acc;  // store unscaled ceiling for runtime override-scaling
-  m_ipoVAJSingleStep->setCmdMaxDeceleration(minLimits.m_dec);
-  m_ipoVAJSingleStep->setCmdMaxJerkAcc(minLimits.m_jrkAcc);
-  m_ipoVAJSingleStep->setCmdMaxJerkDec(minLimits.m_jrkDec);
+  m_ipoVAJSingleStep->setCmdMaxVelocity(m_dynLimMinOverAllZones.m_vel);
+  m_ipoVAJSingleStep->setActCmdVelocity(m_dynLimMinOverAllZones.m_vel);
+  m_ipoVAJSingleStep->setCmdMaxAcceleration(m_dynLimMinOverAllZones.m_acc);
+  m_vajBaseMaxAcc = m_dynLimMinOverAllZones.m_acc;  // store unscaled ceiling for runtime override-scaling
+  m_ipoVAJSingleStep->setCmdMaxDeceleration(m_dynLimMinOverAllZones.m_dec);
+  m_ipoVAJSingleStep->setCmdMaxJerkAcc(m_dynLimMinOverAllZones.m_jrkAcc);
+  m_ipoVAJSingleStep->setCmdMaxJerkDec(m_dynLimMinOverAllZones.m_jrkDec);
   m_ipoVAJSingleStep->setStartVelocity(0.0);
   m_ipoVAJSingleStep->setStartAcceleration(0.0);
   m_ipoVAJSingleStep->setEndVelocity(0.0);
@@ -650,8 +686,12 @@ JobResult JobObjKinIVAJ::ivajExecutionJobAutomatic()
     if (!m_cmdTransLim || (fabs(m_cmdTransLim->get().m_velLimitStart) < ipo::STD_STAND_STILL_VEL))
     {
       // start from standstill when no continuous motion or transition velocity is zero
-      velStart = m_reqPathVelStart ? m_reqPathVelStart->get() : 0.0;
+      velStart = m_reqPathVelStart ? std::max(0.0,m_reqPathVelStart->get()) : 0.0; // avoiding negative vel potentially comming from non buffered logic
       accStart = 0.0;
+      if (m_reqPathVelStart)
+      {
+        MOTION_CORE_TRACE_MESSAGE("used vel to init ivaj velStart = %.13e ; determined vel from non buffered logic m_reqPathVelStart = %.13e", velStart, m_reqPathVelStart->get());
+      }
     }
     m_ipoIVAJ->toIVAJ()->setStartData(0.0, velStart, accStart);
     m_firstExecutionCall = false;
@@ -685,7 +725,8 @@ JobResult JobObjKinIVAJ::vajExecutionJobSingleStep()
   }
 
   // Compute the override-scaled command velocity and acceleration (same as before).
-  const double actCmdVel = m_velOvr->getActiveOverrideValue() * m_ipoVAJSingleStep->getCmdMaxVelocity();
+  const double actCmdVel = getVelOverrideFactor() * m_ipoVAJSingleStep->getCmdMaxVelocity();
+
   const double actCmdAcc = m_accOvr->getActiveOverrideValue() * m_vajBaseMaxAcc;
 
   // --- Online replan on velocity or acceleration change (mirrors JobObjIpoKin::calculateLength()) ---
@@ -786,10 +827,21 @@ JobResult JobObjKinIVAJ::calcAxesPosForRawIpo(double way, ::motion::core::cmd::K
   return JobResult::STS_OK;
 }
 
+double JobObjKinIVAJ::getVelOverrideFactor() const
+{
+  // A recursively called pre corner command (blending) must not be stopped by the belt sync start condition of the post corner command.
+  const bool isRecursivePreCmd = m_isBlendingPreCmd && m_isBlendingPreCmd->get() && m_cmdPtr->get()->isRecursiveCall();
+  if (isRecursivePreCmd)
+  {
+    return m_velOvr->getActiveOverrideValueExcludingStopCondition(motion::core::data::KinVelStopCondition::BELT_SYNC_WAIT_FOR_START);
+  }
+  return m_velOvr->getActiveOverrideValue();
+}
+
 double JobObjKinIVAJ::getActCommandVelocity()
 {
   // Calculate the actual command velocity
-  double velFactor = m_velOvr->getActiveOverrideValue();
+  double velFactor = getVelOverrideFactor();
   double velActCmd = velFactor * m_cmdDynamicLimits->get().m_vel;
 
   // Consider drive SLS mode and limit path velocity if necessary.

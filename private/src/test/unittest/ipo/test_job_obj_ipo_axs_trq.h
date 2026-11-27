@@ -119,15 +119,15 @@ private: // types
   /// @brief Data of a single test case
   struct TestCase
   {
-    const wchar_t* m_name;                    ///< name of the test case
-    double m_targetTrq;                       ///< target torque
-    double m_torqueRampLimit;                 ///< torque ramp limit
-    double m_torqueVelMax;                    ///< velocity limit for drive
-    double m_startTrq;                        ///< initial torque
-    double m_startTrqRamp;                    ///< initial torque ramp
-    double m_startTrqRampD1;                  ///< initial torque ramp acceleration
-    std::vector<OvrChange> m_ovrChange;       ///< override changes
-    bool m_plot;                              ///< plot trajectories
+    const wchar_t* m_name {};                 ///< name of the test case
+    double m_targetTrq {};                    ///< target torque
+    double m_torqueRampLimit {};              ///< torque ramp limit
+    double m_torqueVelMax {};                 ///< velocity limit for drive
+    double m_startTrq {};                     ///< initial torque
+    double m_startTrqRamp {};                 ///< initial torque ramp
+    double m_startTrqRampD1 {};               ///< initial torque ramp acceleration
+    std::vector<OvrChange> m_ovrChange;      ///< override changes
+    bool m_plot {};                          ///< plot trajectories
     bool m_distToTargetChangeAtOvr {false};   ///< do we expect a direction change of the distToTarget at the first override change
   };
 

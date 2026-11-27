@@ -70,7 +70,7 @@ private: // types
   struct TestCases
   {
     const wchar_t* m_name {};         //!< Name of the test case
-    double m_zoneWay;                 //!< the way of all zones in the single test case
+    double m_zoneWay {};               //!< the way of all zones in the single test case
     std::vector<double> m_zoneVel;    //!< INPUT:  zones with defined velocity
     std::vector<double> m_expZoneVel; //!< expected zones with new velocity
   };

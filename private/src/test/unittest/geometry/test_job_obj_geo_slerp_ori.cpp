@@ -19,6 +19,8 @@
 #include "motion/test/string_helper.h"
 
 #include "motion/kinematics/interface/euler_angle.h"
+#include "motion/common/diagnosis/motion_core_detailed_diag.h"
+#include "motion/common/diagnosis/motion_core_main_diag.h"
 
 REGISTER_TEST(TestJobObjGeoSlerpOri);
 REGISTER_TEST_TO_GROUP(TestJobObjGeoSlerpOri, JobTest);
@@ -32,11 +34,13 @@ using namespace motion::core;
 std::vector<TestJobObjGeoSlerpOri::TestCases> TestJobObjGeoSlerpOri::s_testCases =
 {
   //                                              -------------------------------------------- INPUT ---------------------------------------------------------------------------   ------------------- OUTPUT ----------------------
-  //  Name                                        start orientation  target orientation      additional attribute                           ori capability                        interpolated path length total path length   interpolated orientation  expected result
+  //  Name                                        start orientation  target orientation      additional attribute                           ori capability                        interpolated path length total path length   interpolated orientation  expected result         expected ori mode                    expected axis limits    expected main diagnosis                   expected detailed diagnosis
   {L"1.1 same ori (path length 0)",             {10.0, 20.0, 40.0},  {10.0, 20.0, 40.0},     motion::core::cmd::AddAttributes::UNDEF,       motion::core::cmd::OriCap::ORI_2A,    {0.0},                   0.0,               {1.0, 0.0, 0.0},           job::JobResult::STS_OK},
   {L"1.2 two ori axes",                         {0.0},               {0.0, 3.0, 4.0},        motion::core::cmd::AddAttributes::UNDEF,       motion::core::cmd::OriCap::ORI_2A,    {0.0049996343993333},    0.004999634,       {1.0, 0.0, 0.0},           job::JobResult::STS_OK},
-  {L"1.3 neg rot dir",                          { 10.0, 20.0, 40.0 },{ 10.0, 20.0, 40.0 },   motion::core::cmd::AddAttributes::NEG_ROT_DIR, motion::core::cmd::OriCap::ORI_1D_X,  {0.0},                   0.0,               {1.0, 0.0, 0.0},           job::JobResult::STS_OK },
-  {L"1.4 pos rot dir",                          { 0.0 },             { 0.0, 3.0, 4.0 },      motion::core::cmd::AddAttributes::POS_ROT_DIR, motion::core::cmd::OriCap::ORI_1D_Z,  {0.0049996343993333},    0.004999634,       {1.0, 0.0, 0.0},           job::JobResult::STS_OK },
+  {L"1.3 neg rot dir",                          { 10.0, 20.0, 40.0 },{ 10.0, 20.0, 40.0 },   motion::core::cmd::AddAttributes::NEG_ROT_DIR, motion::core::cmd::OriCap::ORI_1D_X,  {0.0},                   0.0,               {1.0, 0.0, 0.0},           job::JobResult::STS_OK, motion::core::cmd::OriMode::NEG_DIR},
+  {L"1.4 pos rot dir",                          { 0.0 },             { 0.0, 3.0, 4.0 },      motion::core::cmd::AddAttributes::POS_ROT_DIR, motion::core::cmd::OriCap::ORI_1D_Z,  {0.0049996343993333},    0.004999634,       {1.0, 0.0, 0.0},           job::JobResult::STS_OK, motion::core::cmd::OriMode::POS_DIR},
+  {L"1.5 determine dir",                        { 0.0 },             { 0.0, 0.0, 270.0 },    motion::core::cmd::AddAttributes::UNDEF,       motion::core::cmd::OriCap::ORI_1D_Z,  {0.270},                 0.270,             {0.0, 0.0, 270.0},         job::JobResult::STS_OK, motion::core::cmd::OriMode::POS_DIR, {-5, 1000.0}},
+  {L"1.6 direction with non-1D orientation",    { 0.0 },             { 0.0, 3.0, 4.0 },      motion::core::cmd::AddAttributes::POS_ROT_DIR, motion::core::cmd::OriCap::ORI_2A,    {0.0049996343993333},    0.004999634,       {1.0, 0.0, 0.0},           job::JobResult::STS_OK, motion::core::cmd::OriMode::DEFAULT, {-1000.0, 1000.0},      MAIN_DIAG_MOTION_CORE_F2_CMDKIN_GEOMETRY, DETAILED_DIAG_GEO_INVALID_ORI_ATTRIBUTE},
 
 };
 HRESULT TestJobObjGeoSlerpOri::doInit()
@@ -55,8 +59,11 @@ HRESULT TestJobObjGeoSlerpOri::doInit()
   m_handler = static_cast<motion::core::job::IJobDataHandler*>(newObj);
 
   IObjPtr::registerPublish(m_handler, &job::SectionNameList::g_objData, "TestJobObjGeoSlerpOri::doInit()", &m_objPtr);
-  ICmdPtr::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "testRegisterFails", &m_cmdPtr);
-  OriDir1D::registerPublish(m_handler, &job::SectionNameList::g_getAbsEndPos, "testRegisterFails", &m_oriDir);
+  ICmdPtr::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjGeoSlerpOri::doInit()", &m_cmdPtr);
+  IGeometryReadPtr::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjGeoSlerpOri::doInit()", &m_geoItf);
+  KinAxsCfg::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjGeoSlerpOri::doInit()", &m_kinAxsCfg);
+  OriDir1D::registerPublish(m_handler, &job::SectionNameList::g_getAbsEndPos, "TestJobObjGeoSlerpOri::doInit()", &m_oriDir);
+  KinStartPos::registerPublish(m_handler, &job::SectionNameList::g_objData, "TestJobObjGeoSlerpOri::doInit()", &m_startPosACS);
 
   m_objPtr.get()->toIObjKin()->getKinCfg()->setRot2LinConversionFactor(0.001);
 
@@ -125,6 +132,8 @@ HRESULT TestJobObjGeoSlerpOri::testRegisterFails()
     log( L"\nTry run registerInputs() with only some outputs defined (should return ERR_DATA_NEVER_WRITTEN)..." );
     LOG_TEST_RESULT( geoSlerpOri.registerInputs( handler ), L"Command should return ERR_DATA_NEVER_WRITTEN.", job::JobResult::ERR_DATA_NEVER_WRITTEN );
 
+    RETURN_TEST_FAILED(IGeometryReadPtr::registerPublish(handler, &job::SectionNameList::g_cmdData, "testRegisterFails", &m_geoItf), L"\nCan't register output GeoIF");
+    RETURN_TEST_FAILED(KinAxsCfg::registerPublish(handler, &job::SectionNameList::g_cmdData, "testRegisterFails", &m_kinAxsCfg), L"\nCan't register output KinAxsCfg");
     RETURN_TEST_FAILED(IObjPtr::registerPublish(handler, &job::SectionNameList::g_objData, "testRegisterFails", &m_objPtr), L"\nCan't register output IObjPtr");
     RETURN_TEST_FAILED(ICmdPtr::registerPublish(handler, &job::SectionNameList::g_cmdData, "testRegisterFails", &m_cmdPtr), L"\nCan't register output ICmdPtr");
     RETURN_TEST_FAILED(OriDir1D::registerPublish(handler, &job::SectionNameList::g_getAbsEndPos, "testRegisterFails", &m_oriDir), L"\nCan't register output OriDir1D");
@@ -149,14 +158,20 @@ HRESULT TestJobObjGeoSlerpOri::runAllTestCases()
 
   job::JobObjGeoSlerpOri geoSlerpOri;
   job::GeometryHandler geoHandler{};
+  test::MockGeoAddAxes mockGeoAddAxes {};
+  geoHandler.setGeoOriItf(&geoSlerpOri);
+  geoHandler.setGeoAddAxesItf(&mockGeoAddAxes);
   m_iGeoItfPtr.set(dynamic_cast<job::IGeometryReadWrite*>(&geoHandler));
-  
+  m_geoItf.set(dynamic_cast<job::IGeometryRead*>(&geoHandler));
+
   log(L"\n\n<u>Test good case:</u>");
   log(L"\nTry run addJobsToJoblist() (should return STS_OK)...");
   LOG_TEST_RESULT(geoSlerpOri.addJobsToJoblist(m_list, job::JobListTypes::JOB_JOBLISTTYPE_PREPARATION), L"Command should return ERR_JOBLIST_IS_EMPTY.", job::JobResult::STS_OK);
 
   log(L"\nTry run registerOutputs() (should return STS_OK)...");
   LOG_TEST_RESULT(geoSlerpOri.registerOutputs(m_handler), L"Command should return STS_OK.", job::JobResult::STS_OK);
+  LOG_TEST_RESULT(motion::core::OriMode1DJD::registerRead(m_handler, &job::SectionNameList::g_checkGeo, job::SectionMatchMode::MATCH_SECTION_EXACT,
+    "TestJobObjGeoSlerpOri::runAllTestCases()", m_oriMode1D), L"Command should return STS_OK.", job::JobResult::STS_OK);
 
   log(L"\nTry run registerInputs() (should return STS_OK)...");
   LOG_TEST_RESULT(geoSlerpOri.registerInputs(m_handler), L"Command should return STS_OK.", job::JobResult::STS_OK);
@@ -166,8 +181,13 @@ HRESULT TestJobObjGeoSlerpOri::runAllTestCases()
     log(L"\nrunning test case %ls ...", testCase.m_name);
 
     // setup the test case
+    m_mockObj.getDiagnosis()->clear();
     m_oriDir.set(testCase.m_rotDir);
-    geoSlerpOri.setOriCapInfo(testCase.m_oriCap);
+
+    geoHandler.setKinPoseInfo({{motion::core::cmd::AxisInfo::TRAFO_MEMBER}, {}, {testCase.m_oriCap}, motion::core::cmd::CoordSys::PCS});
+    m_axs.getAxsCfg()->setLimPosMin(testCase.m_axisPosLimits[0]);
+    m_axs.getAxsCfg()->setLimPosMax(testCase.m_axisPosLimits[1]);
+    m_kinAxsCfg.getRef().m_axsCfg[0] = m_axs.getAxsCfg();
 
     orientation::EulerAngles eulerAngles;
     orientation::Orientation orientation;
@@ -187,6 +207,16 @@ HRESULT TestJobObjGeoSlerpOri::runAllTestCases()
     m_list->resetJobListExecution();
     log(L"\n  run the jobs (expect %ls)...", testCase.m_result == job::JobResult::STS_OK ? L"success" : L"error");
     LOG_TEST_RESULT(m_list->runAllJobs(), L"\nUnexpected result while running the jobs", testCase.m_result);
+
+    if (testCase.m_expectedMainDiagCode != 0U)
+    {
+      LOG_TEST_RESULT(m_mockObj.getDiagnosis()->getMainDiagCode(), L"\nUnexpected main diagnosis!", testCase.m_expectedMainDiagCode);
+      LOG_TEST_RESULT(m_mockObj.getDiagnosis()->getDetailedDiagCode(), L"\nUnexpected detail diagnosis!", testCase.m_expectedDetailedDiagCode);
+    }
+    else
+    { // Ori mode has to be set only if there was no diagnosis error
+      LOG_TEST_RESULT(m_oriMode1D->get(), L"\nUnexpected orientation mode found!", testCase.m_expectedOriMode);
+    }
 
     log( L"\n  JobObjectString: \"%ls\"", test::StringHelper::utf8ToWide( geoSlerpOri.getJobString( ).c_str( ) ).c_str( ) );
 

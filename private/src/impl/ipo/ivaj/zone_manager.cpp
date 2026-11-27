@@ -21,8 +21,11 @@
 // ---------------------------------------------------------------------------
 // Include Files
 // ---------------------------------------------------------------------------
+#include <cassert>
+
 #include "zone_manager.h"
 #include "motion/jobs/interface/i_cmd.h"
+#include "motion/jobs/interface/i_kin_cmd.h"
 #include "motion/jobs/defines/job_data_defs.h"
 #include "motion/jobs/defines/job_section_defs.h"
 
@@ -87,34 +90,61 @@ motion::core::ipo::Zone* ZoneManager::getNextZone(const motion::core::ipo::Zone*
     return actZone->m_zoneID.m_mgrPtr->getNextZone(actZone);
   }
 
-  // when given zone is the last zone of this zone manager, then we have to do a look ahead
-  if (actZone->m_zoneID.m_index + 1 >= m_zoneVector.size())
+  // the zone index must always be a valid position inside our vector, otherwise the zone id is corrupted
+  assert(actZone->m_zoneID.m_index < m_zoneVector.size());
+
+  // when given zone is not the last zone of this zone manager, then return the next zone in the vector
+  if (actZone->m_zoneID.m_index + 1U < m_zoneVector.size())
   {
-    if (!m_myCmd || !m_myCmd->getNewer() || !m_myCmd->getNewer()->getCommand())
+    return &m_zoneVector[actZone->m_zoneID.m_index + 1U];
+  }
+
+  if (!m_myCmd)
+  {
+    // there is no command available --> return nullptr
+    return nullptr;
+  }
+
+  // the current zone is the last zone of this zone manager, so get the next/newer cmd over frame mechanism (This is not a look ahead)
+  auto* cmdFrame = m_myCmd;
+  while ((cmdFrame = cmdFrame->getNewer()) != nullptr)
+  {
+    cmd::ICmd* pCmd = cmdFrame->getCommand();
+    if (!pCmd)
     {
-      // there is no command available --> return nullptr
+      // the frame carries no command --> This should never happen, we cannot look any further ahead
       return nullptr;
     }
+    cmd::kin::IKinCmd* kinCmd = pCmd->toIKinCmd();
+    if (!kinCmd)
+    {
+      // not a kinematic command --> This should never happen, we cannot look any further ahead
+      return nullptr;
+    }
+    if (!kinCmd->getCmdFlag(cmd::kin::CmdFlag::MOVEMENT_CMD))
+    {
+      // the next command is no movement command --> we are not allowed to look further ahead
+      return nullptr;
+    }
+    if (kinCmd->getCmdFlag(cmd::kin::CmdFlag::SUSPENDED) || kinCmd->getCmdFlag(cmd::kin::CmdFlag::ZERO_WAY))
+    {
+      // the next command is suspended or has zero way --> it does not interrupt the motion, look further ahead
+      continue;
+    }
 
-    // get the following (newer) command
-    // Note: in the command is the oldest command LAST and with getNewer() you iterate towards the newest command FIRST
-    auto cmd = m_myCmd->getNewer()->getCommand();
+    // We found a movement command, that is not suspended --> get the first zone of its zone manager
     const motion::core::IZoneMgr* zoneMgrPtr {};
 
-    // todo: check preparation level of cmd --> raw ipo has to be finished there
-
-    // try to get a pointer to the zone manager of the following command
-    if (jobStatusFailed(motion::core::IZoneMgr::readWhenAvailable(cmd->getJobDataHandler(), &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, zoneMgrPtr)) || !zoneMgrPtr || !zoneMgrPtr->get())
+    if (jobStatusFailed(motion::core::IZoneMgr::readWhenAvailable(pCmd->getJobDataHandler(), &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, zoneMgrPtr)) || !zoneMgrPtr || !zoneMgrPtr->get())
     {
-      // there is no pointer to the zone manager of the following command --> not a command with the ipo IVAJ
+      // this should never happen, because the command is a movement command with the ipo IVAJ
       return nullptr;
     }
-
-    // we got it --> now return it's first zone
     return zoneMgrPtr->get()->getFirstZoneOfCmd();
   }
 
-  return &m_zoneVector[actZone->m_zoneID.m_index + 1];
+  // there is no newer command in the preparation buffer --> no look ahead possible (this is a regular case)
+  return nullptr;
 }
 
 motion::core::ipo::Zone* ZoneManager::getPrevZone(const motion::core::ipo::Zone* actZone)
@@ -145,27 +175,54 @@ motion::core::ipo::Zone* ZoneManager::getPrevZone(const motion::core::ipo::Zone*
     // when we look too far, we might get a collision with the execution, which removes the oldest command from the preparation buffer;
     // we prevent nullptr access, when we check and only work with the local copy
     auto olderCmdFrame = m_myCmd->getOlder();
-    if (!olderCmdFrame || !olderCmdFrame->getCommand() || (olderCmdFrame->getCmdState() >= cmd::CmdState::CMD_STATE_ACTIVE))
+    while (olderCmdFrame)
     {
-      // there is no command available or we already look at the command in the execution --> return nullptr
-      return nullptr;
+      cmd::ICmd* pCmd = olderCmdFrame->getCommand();
+      if (!pCmd || (olderCmdFrame->getCmdState() >= cmd::CmdState::CMD_STATE_ACTIVE))
+      {
+        // there is no command available or we already look at the command in the execution --> return nullptr
+        return nullptr;
+      }
+      const cmd::kin::IKinCmd* kinCmd = pCmd->toIKinCmd();
+      if (!kinCmd)
+      {
+        // not a kinematic command --> This should never happen, we cannot look any further back
+        return nullptr;
+      }
+      if (!kinCmd->getCmdFlag(cmd::kin::CmdFlag::MOVEMENT_CMD))
+      {
+        // the previous command is no movement command --> we are not allowed to look further back
+        return nullptr;
+      }
+      if (kinCmd->getCmdFlag(cmd::kin::CmdFlag::SUSPENDED) || kinCmd->getCmdFlag(cmd::kin::CmdFlag::ZERO_WAY))
+      {
+        // the previous command is suspended or has zero way --> it does not interrupt the motion, look further back
+        olderCmdFrame = olderCmdFrame->getOlder();
+        continue;
+      }
+
+      const motion::core::IZoneMgr* zoneMgrPtr {};
+
+      // try to get a pointer to the zone manager of the previous command
+      const auto readResult = motion::core::IZoneMgr::readWhenAvailable(pCmd->getJobDataHandler(), &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, zoneMgrPtr);
+      if (jobStatusFailed(readResult) || !zoneMgrPtr || !zoneMgrPtr->get())
+      {
+        // there is no pointer to the zone manager of the previous command --> not a command with the ipo IVAJ
+        return nullptr;
+      }
+
+      // we got it --> now return its last zone
+      return zoneMgrPtr->get()->getLastZoneOfCmd();
     }
 
-    auto cmd = olderCmdFrame->getCommand();
-    const motion::core::IZoneMgr* zoneMgrPtr {};
-
-    // try to get a pointer to the zone manager of the previous command
-    if (jobStatusFailed(motion::core::IZoneMgr::readWhenAvailable(cmd->getJobDataHandler(), &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, zoneMgrPtr)) || !zoneMgrPtr || !zoneMgrPtr->get())
-    {
-      // there is no pointer to the zone manager of the previous command --> not a command with the ipo IVAJ
-      return nullptr;
-    }
-
-    // we got it --> now return it's last zone
-    return zoneMgrPtr->get()->getLastZoneOfCmd();
+    // there is no (further) older command available --> return nullptr
+    return nullptr;
   }
 
-  return &m_zoneVector[actZone->m_zoneID.m_index - 1];
+  // the zone index must always be a valid position inside our vector, otherwise the zone id is corrupted
+  assert(actZone->m_zoneID.m_index < m_zoneVector.size());
+
+  return &m_zoneVector[actZone->m_zoneID.m_index - 1U];
 }
 
 motion::core::ipo::Zone* ZoneManager::splitZone(double way, const motion::core::ipo::Zone* actZone)
@@ -244,6 +301,7 @@ void ZoneManager::resizeZoneVector(std::size_t newsize)
   for (std::size_t i = 0; i < m_zoneVector.size(); ++i)
   {
     m_zoneVector[i].m_zoneID.m_index = i;
+    m_zoneVector[i].m_zoneID.m_mgrPtr = this;
   }
 }
 
@@ -252,12 +310,12 @@ motion::core::ipo::Zone* ZoneManager::getZoneOfCmd(std::size_t idx)
   return (idx < m_zoneVector.size()) ? &m_zoneVector[idx] : nullptr;
 }
 
-void ZoneManager::init(motion::core::cmd::ICmdFrame* cmdPtr, ::motion::core::ipo::Zone &zone)
+void ZoneManager::init(motion::core::cmd::ICmdFrame* cmdPtr, const ::motion::core::ipo::Zone& zone)
 {
   m_myCmd = cmdPtr;
   clearZoneVector();
   m_zoneVector.push_back(zone);
-  m_zoneVector.back().m_zoneID.m_index = static_cast<std::uint32_t>(m_zoneVector.size()) - 1;
+  m_zoneVector.back().m_zoneID.m_index = m_zoneVector.size() - 1U;
   m_zoneVector.back().m_zoneID.m_mgrPtr = this;
 }
 

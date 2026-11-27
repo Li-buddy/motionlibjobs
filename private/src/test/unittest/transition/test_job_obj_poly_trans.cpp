@@ -177,6 +177,11 @@ HRESULT TestJobObjPolyTrans::simpleTest()
   LOG_TEST_RESULT_STRING(polyTrans.getJobString(), L"\nUnexpected JobString!", "polyTrans(EPS=3)");
 
   TestCmd testCmd;   // has intern an MockJobDataHandler
+  test::MockCmdFrame frame(&testCmd);
+  test::MockCmdKin newerCmd;
+  test::MockCmdFrame newerFrame(&newerCmd);
+  frame.setNewer(&newerFrame);
+  newerFrame.setOlder(&frame);
   ICmdPtr iCmd {&testCmd}; 
   IObjPtr iObjPtr {&m_obj};
   static_cast<TestLookAhead*>(m_obj.getLookAhead())->setNewestCmd(nullptr);
@@ -306,7 +311,11 @@ HRESULT TestJobObjPolyTrans::simpleTest()
   splineGeoInsert.setGeoPosPathType(motion::core::job::GeoPosPathType::SPLINE);
   splineGeoInsert.setGeoOriPathType(motion::core::job::GeoOriPathType::SPLINE);
   splineGeoInsert.setGeoAddAxesPathType(motion::core::job::GeoAddAxesPathType::SPLINE);
+  m_obj.getData()->getASUBData().setAdditionalReentryDataCollection(true); //enable re-entry data collection to test that the pre-corner logic is called
   RETURN_TEST_RESULT(jobList.runAllJobs(), L"\nUnexpected result from running the jobs!", job::JobResult::STS_INSERT_CMD);
+  auto mockPreCorner = static_cast<test::MockPreCorner*>(&testCmd.toIKinCmd()->getPreCorner());
+  RETURN_TEST_RESULT_PTR(mockPreCorner->getFinalCmd(), L"\nUnexpected final cmd in pre-corner! Expect the newer cmd frame", static_cast<cmd::ICmdFrame*>(&newerFrame));
+  m_obj.getData()->getASUBData().setAdditionalReentryDataCollection(false); //disable re-entry data collection
 
   LOG_TEST_RESULT(checkTransitionPathAdaptFctInterface(polyTrans, testCmd), L"\ncheckTransitionPathAdaptFctInterface() for original command failed!", S_OK);
 

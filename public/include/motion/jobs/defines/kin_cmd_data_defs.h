@@ -85,6 +85,12 @@ namespace motion
           ipo::IVAJBrakeLimit m_brakeLim {ipo::IVAJBrakeLimit::BRAKE_WITH_COMMANDED_LIMITS};    ///< type of brake limits
         };
 
+        /// @brief Command data for KinCmdStartAsub
+        struct KinCmdStartAsubDataT
+        {
+          ipo::IVAJBrakeLimit m_brakeLim {ipo::IVAJBrakeLimit::BRAKE_WITH_COMMANDED_LIMITS};    ///< type of brake limits
+        };
+
         /// @brief Command data for KinCmdMoveCircle
         struct KinCmdMoveCircleDataT
         {
@@ -134,8 +140,39 @@ namespace motion
         struct KinCmdReentryDataT
         {
           ReEntryApproach m_approachPointSelection;  ///< approach point selection (start, break or end)
-          std::uint32_t m_cmdsToPrepare {0};          ///< commands to be prepared
+          std::uint32_t m_cmdsToPrepare {0};         ///< commands to be prepared
+          ReEntryMode m_mode;                        ///< re-entry mode (ASUB, RETRACE, PRERUN, ...)
         };
+
+
+        /// @brief Command data for KinCmdStartRetrace
+        struct KinCmdStartRetraceDataT
+        {
+          ipo::IVAJBrakeLimit m_brakeLim {ipo::IVAJBrakeLimit::BRAKE_WITH_COMMANDED_LIMITS};    ///< type of brake limits
+        };
+
+        /// @brief Command data for KinCmdRetraceMove
+        struct KinCmdRetraceMoveDataT
+        {
+          KinCmdRetraceMoveDir m_cmdDir;              ///< Commanded direction (forward/backward)
+          double m_increment{0.0};                    ///< Increment for motion (set to 0.0 for continous motion)
+          DynamicLimitsT m_cmdDynamicLimits;          ///< Commanded dynamic limits
+        };
+
+        /// @brief Command data for KinCmdRetraceMoveAbort
+        struct KinCmdRetraceMoveAbortDataT
+        {
+          ipo::IVAJBrakeLimit m_brakeLim {ipo::IVAJBrakeLimit::BRAKE_WITH_COMMANDED_LIMITS};    ///< type of brake limits
+        };
+
+        /// @brief Command data for KinCmdRetraceControl
+        struct KinCmdRetraceControlDataT
+        {
+          KinCmdRetraceStep m_step {KinCmdRetraceStep::DEACTIVATE_RETRACE};   ///< retrace control step (deactivate, re-entry, continue main)
+          ReEntryApproach m_approachPointSelection;                           ///< approach point selection (start, break or end)
+          std::uint32_t m_cmdsToPrepare {0};                                  ///< commands to be prepared
+        };
+
 
         DECLARE_JOB_DATA_TYPE(KinCmdMoveData, KinCmdMoveDataT);                            ///< Command data for KinCmdMoveLin
         DECLARE_JOB_DATA_TYPE(KinCmdMoveDirectData, KinCmdMoveDirectDataT);                ///< Command data for KinCmdMoveDirect
@@ -144,12 +181,17 @@ namespace motion
         DECLARE_JOB_DATA_TYPE(KinCmdContourData, KinCmdContourDataT);                      ///< Command data for KinCmdContour
         DECLARE_JOB_DATA_TYPE(KinCmdAbortData, KinCmdAbortDataT);                          ///< Command data for KinCmdAbort
         DECLARE_JOB_DATA_TYPE(KinCmdInterruptData, KinCmdInterruptDataT);                  ///< Command data for KinCmdInterrupt
+        DECLARE_JOB_DATA_TYPE(KinCmdStartAsubData, KinCmdStartAsubDataT);                  ///< Command data for KinCmdStartAsub
         DECLARE_JOB_DATA_TYPE(KinCmdMoveCircleData, KinCmdMoveCircleDataT);                ///< Command data for KinCmdMoveCircle
         DECLARE_JOB_DATA_TYPE(KinCmdMoveDataEx, KinCmdMoveDataExT);                        ///< Command data for KinCmdMoveEx
         DECLARE_JOB_DATA_TYPE(KinCmdMoveDirectDataEx, KinCmdMoveDirectDataExT);            ///< Command data for KinCmdMoveDirectEx
         DECLARE_JOB_DATA_TYPE(KinCmdMoveDirectAsyncDataEx, KinCmdMoveDirectAsyncDataExT);  ///< Command data for KinCmdMoveDirectAsyncEx
         DECLARE_JOB_DATA_TYPE(KinCmdCyclicSetPointPCSData, KinCmdCyclicSetPointPCSDataT);  ///< Command data for KinCmdCyclicSetPointPCSData
         DECLARE_JOB_DATA_TYPE(KinCmdReentryData, KinCmdReentryDataT);                      ///< Command data for KinCmdReentry
+        DECLARE_JOB_DATA_TYPE(KinCmdRetraceStartData, KinCmdStartRetraceDataT);            ///< Command data for KinCmdRetraceStart
+        DECLARE_JOB_DATA_TYPE(KinCmdRetraceMoveData, KinCmdRetraceMoveDataT);              ///< Command data for KinCmdRetraceMove
+        DECLARE_JOB_DATA_TYPE(KinCmdRetraceMoveAbortData, KinCmdRetraceMoveAbortDataT);    ///< Command data for KinCmdRetraceMoveAbort
+        DECLARE_JOB_DATA_TYPE(KinCmdRetraceControlData, KinCmdRetraceControlDataT);        ///< Command data for KinCmdRetraceControl
 
       }
     }

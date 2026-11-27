@@ -27,6 +27,7 @@ REGISTER_TEST_TO_GROUP(TestJobObjGeo3dCircularPos, AutoTest);
 
 using namespace motion::core;
 
+constexpr double C45 = 0.70710678;
 
 std::vector<TestJobObjGeo3dCircularPos::TestCases> TestJobObjGeo3dCircularPos::s_testCases =
 {
@@ -231,6 +232,16 @@ std::vector<TestJobObjGeo3dCircularPos::TestCasesTargetCos> TestJobObjGeo3dCircu
                                                           MAIN_DIAG_MOTION_CORE_F2_CMDKIN_CIRCLE, DETAILED_DIAG_CIRCLE_INVALID_PARAMETER},
 };
 
+std::vector<TestJobObjGeo3dCircularPos::TestCasesGeoInterface> TestJobObjGeo3dCircularPos::s_testCasesGeoInterface =
+{
+  // arcs around the origin with radius 10, circle normal +Z (CCW) and -Z (CW)
+  {L"XY, 90 deg CCW", {10, 0, 0}, {10*C45, 10*C45, 0}, {0, 10, 0}, 5.0 * math::PI},
+  {L"XY, 90 deg CW", {0, 10, 0}, {10*C45, 10*C45, 0}, {10, 0, 0}, 5.0 * math::PI},
+  {L"XY, 270 deg CCW", {10, 0, 0}, {-10*C45, 10*C45, 0}, {0, -10, 0}, 15.0 * math::PI},
+  // {L"tilted, 270 deg CCW", tilt * cmd::PositionT(10, 0, 0), tilt * cmd::PositionT(-C45, C45, 0), tilt * cmd::PositionT(0, -10, 0), 15.0 * math::PI},
+  // {L"tilted, 270 deg CW", tilt * cmd::PositionT(0, -10, 0), tilt * cmd::PositionT(-C45, C45, 0), tilt * cmd::PositionT(10, 0, 0), 15.0 * math::PI},
+};
+
 HRESULT TestJobObjGeo3dCircularPos::doInit()
 {
   m_objFactory.reset(motion::core::getObjFactory());
@@ -279,6 +290,7 @@ HRESULT TestJobObjGeo3dCircularPos::doTest()
   res |= testEdgeCases();
   res |= testPositionCapabilities();
   res |= testTargetCosIntermediatePoint();
+  res |= testSetCircleDataByGeoInterface();
 
   log(L"\n\n<BLUE><b>------- End Test ---------</b></BLUE>\n");
 
@@ -757,6 +769,7 @@ HRESULT TestJobObjGeo3dCircularPos::geoPosInterfaceTest()
   cmd::PositionT pos{};
   cmd::PositionT startPos {1.0, 1.0, 1.0};
   cmd::PositionT endPos {1.0, 1.0, 5.0};
+  cmd::PositionT intermediatePos {1.5, 1.5, 1.0};
   cmd::RotationDirection rotDir = motion::core::cmd::RotationDirection::CW;
   cmd::PositionT centerPoint {1.0, 1.0, 3.0};
   double radius = 2.0;
@@ -792,7 +805,6 @@ HRESULT TestJobObjGeo3dCircularPos::geoPosInterfaceTest()
   LOG_TEST_RESULT(geoPos->setGeoPosEnd(endPos), L"\nExpected success!", job::JobResult::STS_OK);
   log(L"\nSet a new start pos...");
   LOG_TEST_RESULT(geoPos->setGeoPosStart(startPos), L"\nExpected success!", job::JobResult::STS_OK);
-  log(L"\nGet start pos...");
   log(L"\nCheck consistency counter...");
   consistCnt = geoPos->getConsistencyCounter();
   LOG_TEST_RESULT(consistCnt, L"\nUnexpected consistency counter!", 2);
@@ -1273,6 +1285,55 @@ HRESULT TestJobObjGeo3dCircularPos::testTargetCosIntermediatePoint()
   log(L"\ndone!\n");
   return S_OK;
 }
+
+HRESULT TestJobObjGeo3dCircularPos::testSetCircleDataByGeoInterface()
+{
+  log(L"\n\n<u>Intermediate point set via the circle interface (e.g. inserted ReEntry circle):</u>");
+
+  
+  for (const auto& testCase : s_testCasesGeoInterface)
+  {
+    log(L"\nrunning test case %ls ...", testCase.m_name);
+    HRESULT res = doInit();
+    if (res != S_OK)
+    {
+      return res;
+    }
+
+    job::JobObjGeo3dCircularPos geo3dCircularPos;
+    job::GeometryHandler geoHandler {};
+    m_iGeoItfPtr.set(dynamic_cast<job::IGeometryReadWrite*>(&geoHandler));
+    res = setupCommonTestEnvironment(geo3dCircularPos);
+    if (res != S_OK)
+    {
+      return res;
+    }
+   
+    geo3dCircularPos.setGeoPosStart(testCase.m_startPos);
+    geo3dCircularPos.setGeoPosEnd(testCase.m_endPos);
+    log(L"\n  set intermediate point...");
+    LOG_TEST_RESULT(geo3dCircularPos.setGeoPosIntermediate(testCase.m_imdPos), L"\nUnexpected result", job::JobResult::STS_OK);
+
+    log(L"\n  check path length and points...");
+    double pathLength {};
+    LOG_TEST_RESULT(geo3dCircularPos.getGeoParamMax(pathLength), L"\nFailed to get path length", job::JobResult::STS_OK);
+    LOG_TEST_RESULT_FLT(pathLength, L"\nUnexpected path length found!", testCase.m_expPathLength, STD_EPS);
+    cmd::PositionT pos;
+    geo3dCircularPos.getGeoPos(0.5 * pathLength, pos);
+    LOG_TEST_RESULT_ANY((pos - testCase.m_imdPos).norm() < STD_EPS, L"\nThe circle does not pass the intermediate point in the middle");
+    geo3dCircularPos.getGeoPos(pathLength, pos);
+    LOG_TEST_RESULT_ANY((pos - testCase.m_endPos).norm() < STD_EPS, L"\nThe circle does not end in the end point");
+
+    delete m_handler;
+    m_handler = nullptr;
+    delete m_list;
+    m_list = nullptr;
+  }
+
+  log(L"\ndone!\n");
+  return S_OK;
+}
+
 
 HRESULT TestJobObjGeo3dCircularPos::setupCommonTestEnvironment(job::JobObjGeo3dCircularPos& geo3dCircularPos)
 {

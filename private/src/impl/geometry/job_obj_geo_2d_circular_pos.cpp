@@ -101,6 +101,7 @@ JobResult JobObjGeo2dCircularPos::addJobsToJoblist(IJobList* jobList, JobListTyp
       jobList->addJob([self = this]() { return self->calcLinesForSafeZones(); }, "JobObjGeo2dCircularPos::calcLinesForSafeZones()", SectionNameList::g_safeZoneMod.getID());
       break;
 
+    case JobListTypes::JOB_JOBLISTTYPE_INSERT_CMD_INIT:
     case JobListTypes::JOB_JOBLISTTYPE_GEOMETRY:
     case JobListTypes::JOB_JOBLISTTYPE_GEOMETRY_REENTRANT:
     case JobListTypes::JOB_JOBLISTTYPE_EXECUTION:
@@ -108,7 +109,6 @@ JobResult JobObjGeo2dCircularPos::addJobsToJoblist(IJobList* jobList, JobListTyp
     case JobListTypes::JOB_JOBLISTTYPE_FWDTRAFO:
     case JobListTypes::JOB_JOBLISTTYPE_BWDTRAFO2:
     case JobListTypes::JOB_JOBLISTTYPE_FWDTRAFO2:
-    case JobListTypes::JOB_JOBLISTTYPE_INSERT_CMD_INIT:
     case JobListTypes::JOB_JOBLISTTYPE_PREEXECUTION:
       result = JobResult::ERR_JOBLIST_IS_EMPTY;
       break;
@@ -225,6 +225,11 @@ JobResult JobObjGeo2dCircularPos::setGeoPosEnd(const cmd::PositionT& newPos)
   return JobResult::STS_OK;
 }
 
+JobResult JobObjGeo2dCircularPos::setGeoPosIntermediate(const cmd::PositionT& /*newPos*/)
+{
+  return JobResult::ERR_FKT_NOT_SUPPORTED;
+}
+
 JobResult JobObjGeo2dCircularPos::setCenterPoint(const::motion::core::cmd::PositionT& newCenterPoint)
 {
   m_consistencyCounter++;
@@ -245,6 +250,16 @@ JobResult JobObjGeo2dCircularPos::setRadius(const double& newRadius)
 void JobObjGeo2dCircularPos::deleteFullCircle( )
 {
   m_fullCircle = false;
+}
+
+JobResult JobObjGeo2dCircularPos::setRotationDirection(const motion::core::cmd::RotationDirection& rotationDirection)
+{
+  m_consistencyCounter++;
+  m_dirtyFlag = true;
+  m_rotDir = rotationDirection;
+  m_circleType = CircleType::CENTER_POINT; // Inserted circle: the circle type must not be UNDEFINED to calculate the circle parameters inside calcGeoData
+
+  return JobResult::STS_OK;
 }
 
 void JobObjGeo2dCircularPos::setPosCapInfo(const ::motion::core::cmd::PosCap posCap)

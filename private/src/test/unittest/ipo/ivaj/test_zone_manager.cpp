@@ -39,6 +39,26 @@ REGISTER_TEST_TO_GROUP(TestZoneManager, AutoTest);
 
 using namespace motion::core::job;
 
+namespace
+{
+  //! @brief bundles a kinematic command, its command frame and its zone manager
+  //! Note: a kinematic command (and not a plain MockCmd) is needed here, because the look ahead of
+  //!       getNextZone() evaluates the command flags (MOVEMENT, SUSPENDED, ZERO_WAY) of the
+  //!       following commands; MockCmd::toIKinCmd() returns nullptr and stops the look ahead.
+  struct Data
+  {
+    test::MockCmdKin m_cmd;
+    test::MockCmdFrame m_cmdFrame;
+    ZoneManager m_zoneMgr;
+    motion::core::IZoneMgr m_container;
+    Data() : m_cmdFrame(m_cmd.toICmd()), m_container(&m_zoneMgr)
+    {
+      motion::core::IZoneMgr::registerPublish(m_cmd.getJobDataHandler(), &SectionNameList::g_cmdData, "dummy", &m_container);
+      // by default all test commands are movement commands, that are neither suspended nor stop before commands
+      m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+    }
+  };
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -56,6 +76,8 @@ HRESULT TestZoneManager::doTest()
   HRESULT res = S_OK;
 
   res |= usageTest();
+  res |= lookAheadTest();
+  res |= lookBackTest();
   res |= doFailTest();
 
   return res;
@@ -64,17 +86,6 @@ HRESULT TestZoneManager::doTest()
 HRESULT TestZoneManager::usageTest()
 {
   log(L"\n<BLUE><b>Usage test</b></BLUE>");
-  struct Data
-  {
-    test::MockCmd m_cmd;
-    test::MockCmdFrame m_cmdFrame;
-    ZoneManager m_zoneMgr;
-    motion::core::IZoneMgr m_container;
-    Data() : m_cmdFrame(&m_cmd), m_container(&m_zoneMgr)
-    {
-      motion::core::IZoneMgr::registerPublish(m_cmd.getJobDataHandler(), &SectionNameList::g_cmdData, "dummy", &m_container);
-    }
-  };
 
   // create some data to work on (3 commands with command frames and zone managers each)
   Data data[3];
@@ -111,7 +122,8 @@ HRESULT TestZoneManager::usageTest()
   log(L"\n..and merge it again...");
   RETURN_TEST_RESULT_SET_PTR(zoneMgr->mergeZones(data[2].m_zoneMgr.getFirstZoneOfCmd()), L"Merge did not work!");
 
-  // add additional commands, that have no zone manager, at begin and end
+  // add additional commands, that have no zone manager, at begin and end;
+  // these are plain (non kinematic) commands, so the look ahead/look back has to stop at them
   test::MockCmd dummyCmd1;
   test::MockCmdFrame dummyFrame1(&dummyCmd1);
   test::MockCmdFrame::connect(&dummyFrame1, &data[2].m_cmdFrame);
@@ -147,6 +159,197 @@ HRESULT TestZoneManager::usageTest()
   LOG_TEST_RESULT_PTR(zoneMgr->getZoneOfCmd(0), L"\nExpected nullptr!", nullptr);
 
   log( L"\n" );
+
+  return S_OK;
+}
+
+HRESULT TestZoneManager::lookAheadTest()
+{
+  log(L"\n<BLUE><b>Look ahead test</b></BLUE>");
+
+  // create 4 commands (0 is the oldest command, 3 is the newest command), each with exactly one zone
+  Data data[4];
+  test::MockCmdFrame::connect(&data[1].m_cmdFrame, &data[0].m_cmdFrame);
+  test::MockCmdFrame::connect(&data[2].m_cmdFrame, &data[1].m_cmdFrame);
+  test::MockCmdFrame::connect(&data[3].m_cmdFrame, &data[2].m_cmdFrame);
+
+  motion::core::ipo::Zone newZone;
+  for (std::size_t i = 0; i < 4; ++i)
+  {
+    newZone.m_effectiveLimits = motion::core::ipo::ZoneEffLimits({static_cast<double>(i) + 0.1}, 0.0, 1.0);
+    data[i].m_zoneMgr.init(&data[i].m_cmdFrame, newZone);
+  }
+
+  // the look ahead always starts at the last (here: the only) zone of the first command
+  auto* startZone = data[0].m_zoneMgr.getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_SET_PTR(startZone, L"\nNo zone in the first command!");
+
+  log(L"\nall commands are movement commands --> expect the zone of the second command...");
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected the first zone of the second command!", data[1].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nnow suspend the second command --> the look ahead has to skip it and return the zone of the third command...");
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected the first zone of the third command!", data[2].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nnow the third command has zero way --> the look ahead has to skip it as well...");
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::ZERO_WAY, true);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected the first zone of the fourth command!", data[3].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nnow suspend the fourth command too --> no command is left to look at, expect nullptr...");
+  data[3].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nreset all command flags...");
+  for (auto& entry : data)
+  {
+    entry.m_cmd.m_cmdFlags = {};
+    entry.m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+  }
+  log(L"\ncheck that the look ahead works again...");
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected the first zone of the second command!", data[1].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nthe second command is no movement command --> it always starts at standstill, expect nullptr...");
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, false);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nthe missing movement flag is also evaluated for commands behind skipped ones:");
+  log(L"\n  suspend the second command and remove the movement flag of the third one --> expect nullptr...");
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, false);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nreset all command flags again...");
+  for (auto& entry : data)
+  {
+    entry.m_cmd.m_cmdFlags = {};
+    entry.m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+  }
+
+  // a command with a way below STD_GEO_MIN_CMD_IPO_WAY is marked as SUSPENDED/ZERO_WAY by the geometry handler;
+  // the ipo IVAJ then skips the zone creation (m_noMotion), so its zone manager stays empty
+  log(L"\nthe second command has zero way (no zones) and is marked as suspended --> expect the zone of the third command...");
+  data[1].m_zoneMgr.clearZoneVector();
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::ZERO_WAY, true);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected the first zone of the third command!", data[2].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nsuspended and zero way are evaluated independently: only zero way --> still skipped...");
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, false);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected the first zone of the third command!", data[2].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nthe same command without both flags --> it is not skipped and has no zones, expect nullptr...");
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::ZERO_WAY, false);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nthere is no newer command after the newest one --> expect nullptr...");
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getNextZone(data[3].m_zoneMgr.getFirstZoneOfCmd()), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nthe request is forwarded to the zone manager that owns the given zone...");
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getNextZone(data[2].m_zoneMgr.getFirstZoneOfCmd()), L"\nExpected the first zone of the fourth command!", data[3].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\n");
+
+  return S_OK;
+}
+
+HRESULT TestZoneManager::lookBackTest()
+{
+  log(L"\n<BLUE><b>Look back test</b></BLUE>");
+
+  // create 4 commands (0 is the oldest command, 3 is the newest command), each with exactly one zone
+  Data data[4];
+  test::MockCmdFrame::connect(&data[1].m_cmdFrame, &data[0].m_cmdFrame);
+  test::MockCmdFrame::connect(&data[2].m_cmdFrame, &data[1].m_cmdFrame);
+  test::MockCmdFrame::connect(&data[3].m_cmdFrame, &data[2].m_cmdFrame);
+
+  motion::core::ipo::Zone newZone;
+  for (std::size_t i = 0; i < 4; ++i)
+  {
+    newZone.m_effectiveLimits = motion::core::ipo::ZoneEffLimits({static_cast<double>(i) + 0.1}, 0.0, 1.0);
+    data[i].m_zoneMgr.init(&data[i].m_cmdFrame, newZone);
+  }
+
+  // the look back starts at the first (here: the only) zone of the newest command
+  auto* startZone = data[3].m_zoneMgr.getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_SET_PTR(startZone, L"\nNo zone in the newest command!");
+
+  log(L"\nall commands are movement commands --> expect the zone of the third command...");
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected the zone of the third command!", data[2].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nnow suspend the third command --> the look back has to skip it and return the zone of the second command...");
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected the zone of the second command!", data[1].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nnow the second command has zero way --> the look back has to skip it as well...");
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::ZERO_WAY, true);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected the zone of the first command!", data[0].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nnow suspend the first command too --> no command is left to look at, expect nullptr...");
+  data[0].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nreset all command flags...");
+  for (auto& entry : data)
+  {
+    entry.m_cmd.m_cmdFlags = {};
+    entry.m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+  }
+
+  // a command with zero way gets no zones (m_noMotion) and is marked as SUSPENDED/ZERO_WAY by the geometry handler;
+  // before the fix getPrevZone() returned nullptr here, because getLastZoneOfCmd() of an empty zone manager is nullptr
+  log(L"\nthe third command has zero way (no zones) and is marked as zero way --> expect the zone of the second command...");
+  data[2].m_zoneMgr.clearZoneVector();
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::ZERO_WAY, true);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected the zone of the second command!", data[1].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nthe same command without the flag --> it is not skipped and has no zones, expect nullptr...");
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::ZERO_WAY, false);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nthe request is forwarded to the zone manager that owns the given zone...");
+  data[2].m_zoneMgr.init(&data[2].m_cmdFrame, newZone);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getPrevZone(data[2].m_zoneMgr.getFirstZoneOfCmd()), L"\nExpected the zone of the second command!", data[1].m_zoneMgr.getFirstZoneOfCmd());
+
+  log(L"\nthere is no older command before the oldest one --> expect nullptr...");
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getPrevZone(data[0].m_zoneMgr.getFirstZoneOfCmd()), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nthe third command is no movement command --> expect nullptr...");
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, false);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nthe missing movement flag is also evaluated for commands behind skipped ones:");
+  log(L"\n  suspend the third command and remove the movement flag of the second one --> expect nullptr...");
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, true);
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, false);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected nullptr!", nullptr);
+  data[1].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::MOVEMENT_CMD, true);
+
+  log(L"\nthe second command is already active (execution) --> the look back must stop there, expect nullptr...");
+  data[1].m_cmdFrame.setCmdState(motion::core::cmd::CmdState::CMD_STATE_ACTIVE);
+  LOG_TEST_RESULT_PTR(data[3].m_zoneMgr.getPrevZone(startZone), L"\nExpected nullptr!", nullptr);
+  data[1].m_cmdFrame.setCmdState(motion::core::cmd::CmdState::CMD_STATE_PREPARED);
+  data[2].m_cmd.setCmdFlag(motion::core::cmd::kin::CmdFlag::SUSPENDED, false);
+
+  log(L"\nan older plain (non kinematic) command stops the look back --> expect nullptr...");
+  test::MockCmd dummyCmd;
+  test::MockCmdFrame dummyFrame(&dummyCmd);
+  test::MockCmdFrame::connect(&data[0].m_cmdFrame, &dummyFrame);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getPrevZone(data[0].m_zoneMgr.getFirstZoneOfCmd()), L"\nExpected nullptr!", nullptr);
+
+  log(L"\na zone manager without command frame returns nullptr at the command borders...");
+  ZoneManager noCmdZoneMgr;
+  noCmdZoneMgr.init(nullptr, newZone);
+  LOG_TEST_RESULT_PTR(noCmdZoneMgr.getPrevZone(noCmdZoneMgr.getFirstZoneOfCmd()), L"\nExpected nullptr!", nullptr);
+  LOG_TEST_RESULT_PTR(noCmdZoneMgr.getNextZone(noCmdZoneMgr.getFirstZoneOfCmd()), L"\nExpected nullptr!", nullptr);
+
+  log(L"\nzones created by resizeZoneVector() are owned by the zone manager...");
+  noCmdZoneMgr.resizeZoneVector(2);
+  LOG_TEST_RESULT_PTR(noCmdZoneMgr.getZoneOfCmd(1)->m_zoneID.m_mgrPtr, L"\nExpected the zone manager as owner!", &noCmdZoneMgr);
+  LOG_TEST_RESULT_PTR(data[0].m_zoneMgr.getPrevZone(noCmdZoneMgr.getZoneOfCmd(1)), L"\nExpected the first zone of the zone manager!", noCmdZoneMgr.getFirstZoneOfCmd());
+
+  log(L"\n");
 
   return S_OK;
 }
@@ -236,6 +439,11 @@ HRESULT TestZoneManager::doFailTest()
 
   log(L"\ntry to merge with the last zone of the command...");
   LOG_TEST_RESULT_PTR(zoneMgr.mergeZones(zoneMgr.getLastZoneOfCmd()), L"\nExpected error!", nullptr);
+
+  log(L"\nconnect a newer command frame, that carries no command, and try to look ahead...");
+  test::MockCmdFrame emptyFrame;
+  test::MockCmdFrame::connect(&emptyFrame, &m_cmdFrame);
+  LOG_TEST_RESULT_PTR(zoneMgr.getNextZone(zoneMgr.getLastZoneOfCmd()), L"\nExpected nullptr!", nullptr);
 
   return S_OK;
 }

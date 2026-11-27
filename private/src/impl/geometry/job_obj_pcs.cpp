@@ -202,7 +202,7 @@ motion::core::IAmCreatable * JobObjPCS::createNew() const
   return new JobObjPCS();
 }
 
-motion::core::IAmCreatable::IDType JobObjPCS::getID() const 
+motion::core::IAmCreatable::IDType JobObjPCS::getID() const
 {
   return "motion::core::job::JobObjPCS";
 }
@@ -237,8 +237,8 @@ const motion::core::cmd::OptPCS &JobObjPCS::getParam() const
 JobResult JobObjPCS::bwdTrafo(const job::JobListContext &context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
-  auto addDataBitField = AddDataForTrafoJobListJD::safeCast(context.m_addData);
-  if (!work || !addDataBitField)
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
+  if (!work || !additionalData)
   {
     // in fact an critical error, because this is an unexpected type
     return JobResult::ERR_INVALID_PARAMETER;
@@ -248,7 +248,7 @@ JobResult JobObjPCS::bwdTrafo(const job::JobListContext &context)
   cmd::KinPose kinPoseMCS {};
 
   // check if the active or full capabilities should be used for transformation
-  cmd::KinCapabilitiesT cap = determineCapForTrafo(addDataBitField->get(), m_capabilities->get());
+  cmd::KinCapabilitiesT cap = determineCapForTrafo(additionalData->get().m_options, m_capabilities->get());
 
   geo::GeoResult res = m_coordTrafo->bwdTrafoCapability(kinPosePCS, kinPoseMCS, cap);
   if (geo::geoStatusFailed(res))
@@ -262,8 +262,8 @@ JobResult JobObjPCS::bwdTrafo(const job::JobListContext &context)
 JobResult JobObjPCS::fwdTrafo(const job::JobListContext &context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
-  auto addDataBitField = AddDataForTrafoJobListJD::safeCast(context.m_addData);
-  if (!work || !addDataBitField)
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
+  if (!work || !additionalData)
   {
     // in fact an critical error, because this is an unexpected type
     return JobResult::ERR_INVALID_PARAMETER;
@@ -272,7 +272,7 @@ JobResult JobObjPCS::fwdTrafo(const job::JobListContext &context)
   cmd::KinPose kinPosePCS {};
 
   // check if the active or full capabilities should be used for transformation
-  cmd::KinCapabilitiesT cap = determineCapForTrafo(addDataBitField->get(), m_capabilities->get());
+  cmd::KinCapabilitiesT cap = determineCapForTrafo(additionalData->get().m_options, m_capabilities->get());
 
   geo::GeoResult res = m_coordTrafo->fwdTrafoCapability(kinPoseMCS, kinPosePCS, cap);
   if (geo::geoStatusFailed(res))

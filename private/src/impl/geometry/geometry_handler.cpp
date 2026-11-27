@@ -553,6 +553,11 @@ JobResult GeometryHandler::checkAndRecalcGeoData()
       jobResVec.push_back(m_iGeoAddAxes->getGeoParamMax(pathWayAddAxes));
     }
 
+    if (getJobResult(jobResVec) != JobResult::STS_OK)
+    {
+      return getJobResult(jobResVec);
+    }
+
     m_wayAllMax = sqrt(POW2(pathWayPos) + POW2(pathWayOri) + POW2(pathWayAddAxes));
     paramMax = m_wayAllMax;
 

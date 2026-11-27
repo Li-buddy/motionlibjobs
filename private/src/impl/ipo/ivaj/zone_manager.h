@@ -80,7 +80,7 @@ namespace motion
         /// @brief initializes the zone manager
         /// @param[in]   cmdPtr   pointer to the own command (frame)
         /// @param[in]   zone     initial zone
-        void init(motion::core::cmd::ICmdFrame* cmdPtr, ::motion::core::ipo::Zone& zone);
+        void init(motion::core::cmd::ICmdFrame* cmdPtr, const ::motion::core::ipo::Zone& zone);
 
       private: // methods
 

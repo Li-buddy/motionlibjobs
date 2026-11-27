@@ -147,6 +147,7 @@ private: // types
     bool m_checkZoneSpan {true};              ///< Whether to check that single zone spans entire distance
     bool m_checkAxisLimitsIgnored {true};     ///< Whether to verify axis limits are ignored
     AxsCfgModeEnum m_axsCfgMode {AxsCfgModeEnum::CONF_RED_EQUAL}; ///< Axis config mode
+    double m_accRadialLim {0.0};              ///< radial acceleration limit (only published when > 0.0)
   };
 
   /// @brief mockup for the kinematics command to provide a call to the geometry job list
@@ -336,7 +337,6 @@ private: // types
     const motion::core::IpoKinVel* m_vel {};            ///< job output: interpolated velocity
     const motion::core::IpoKinAcc* m_acc {};            ///< job output: interpolated acceleration
     const motion::core::IpoKinJrk* m_jrk {};            ///< job output: interpolated jerk
-    const motion::core::cmd::DynamicLimits* m_resultDynLim {};  ///< job output: determined dynamic path limits for this command
     test::MockJOFeedGroup m_mockJOFeedGroup;                    ///< test subject JobObjFeedGroup
     ::motion::core::IJobObjFeedGroupPtr m_iJOFeedGroupPtr{&m_mockJOFeedGroup};      ///< job input: provided feed group interface
     motion::core::cmd::OptRadialAccLimitData m_accRadialLim {0.0};                  ///< job input: radial acceleration limit (only published when > 0.0)
@@ -369,7 +369,7 @@ private: // methods
   /// @param[in]  jrk       vector with jerk data
   /// @param[in]  testEnv   test environment
   /// @return  S_OK, when test was successful
-  HRESULT analyzeResults(const TestCases& test, const std::vector<double>& pos, const std::vector<double>& vel, const std::vector<double>& acc, const std::vector<double>& jrk, const TestEnv& testEnv);
+  HRESULT analyzeResults(const TestCases& test, const std::vector<double>& pos, const std::vector<double>& vel, const std::vector<double>& acc, const std::vector<double>& jrk, TestEnv& testEnv);
 
   /// @brief   analyze the axis dynamics of a single test case
   /// @param[in]  test      test case data
@@ -423,6 +423,14 @@ private: // methods
   /// @return  S_OK, when the test was successful
   HRESULT testFeedrateScalingFactor();
 
+  /// @brief Test the no motion handling for suspended and zero way commands
+  /// @return  S_OK, when the test was successful
+  HRESULT testNoMotion();
+
+  /// @brief Test that a recursively called pre corner blending command ignores the stop condition BELT_SYNC_WAIT_FOR_START
+  /// @return  S_OK, when the test was successful
+  HRESULT testBeltSyncWaitForStartBlending();
+
   /// @brief Helper function to run a single suppressRawIpo test case
   /// @param[in] testCase  Test case data
   /// @return  S_OK, when the test was successful
@@ -435,10 +443,10 @@ private: // methods
   HRESULT verifySuppressRawIpoZones(const TestCaseSuppressRawIpo& testCase, const motion::core::IZoneMgr* zoneMgr);
 
   /// @brief Helper function to verify dynamic limits
-  /// @param[in] testCase      Test case data
-  /// @param[in] resultDynLim  Resulting dynamic limits to verify
+  /// @param[in] testCase  Test case data
+  /// @param[in] zoneMgr   Zone manager holding the resulting zones with their effective limits
   /// @return  S_OK, when verification was successful
-  HRESULT verifySuppressRawIpoDynLimits(const TestCaseSuppressRawIpo& testCase, const motion::core::cmd::DynamicLimits* resultDynLim);
+  HRESULT verifySuppressRawIpoDynLimits(const TestCaseSuppressRawIpo& testCase, const motion::core::IZoneMgr* zoneMgr);
 
 
 private: // variables

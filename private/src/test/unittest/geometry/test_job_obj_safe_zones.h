@@ -56,19 +56,19 @@ private: // types
   /// @brief structure for a single safe zone (2D)
   struct TestZone
   {
-    double m_min[2];                                      ///< lower limit of the safe zone
-    double m_max[2];                                      ///< upper limit of the safe zone
+    double m_min[2] {};                                   ///< lower limit of the safe zone
+    double m_max[2] {};                                   ///< upper limit of the safe zone
     motion::core::cmd::OptionSafeZoneType m_type {};      ///< type of the safe zone
     motion::core::cmd::kin::CmdTargetCOS m_cos {};        ///< coordinate system of the zone
-    std::string m_name;                                   ///< name of the safe zone
+    std::string m_name {};                                ///< name of the safe zone
   };
 
   /// @brief structure for a single test case
   struct TestCase
   {
     const wchar_t* m_name {};                   ///< name of the test case
-    double m_lineStart[2];                      ///< start position of the line to be checked
-    double m_lineEnd[2];                        ///< end position of the line to be checked
+    double m_lineStart[2] {};                   ///< start position of the line to be checked
+    double m_lineEnd[2] {};                     ///< end position of the line to be checked
     std::vector<TestZone> m_safeZones;          ///< safe zones for the test case
     motion::core::job::JobResult m_expRes {};   ///< expected result of the check
     std::uint32_t m_expDetailDiag {};                ///< expected detail diagnosis (only if error)
@@ -80,8 +80,8 @@ private: // types
   struct TestCaseWithSZ
   {
     const wchar_t* m_name {};                   ///< name of the test case
-    double m_lineStart[3];                      ///< start position of the line to be checked (PCS)
-    double m_lineEnd[3];                        ///< end position of the line to be checked (PCS)
+    double m_lineStart[3] {};                   ///< start position of the line to be checked (PCS)
+    double m_lineEnd[3] {};                     ///< end position of the line to be checked (PCS)
     std::vector<TestZone> m_safeZones;          ///< safe zones for the test case
     motion::core::job::JobResult m_expRes {};   ///< expected result of the check
     bool m_bwdFail {};                          ///< should backward transformation fail?
@@ -94,8 +94,8 @@ private: // types
   struct TestCaseCheckMoveForBasicWorkArea
   {
     const wchar_t* m_name {};                   ///< name of the test case
-    double m_lineStart[3];                      ///< start position of the line to be checked (PCS)
-    double m_lineEnd[3];                        ///< end position of the line to be checked (PCS)
+    double m_lineStart[3] {};                   ///< start position of the line to be checked (PCS)
+    double m_lineEnd[3] {};                     ///< end position of the line to be checked (PCS)
     std::vector<TestZone> m_safeZones;          ///< safe zones for the test case (either BasicWorkArea or none)
     motion::core::job::BasicWorkAreaCheck m_expRes {};   ///< expected result of the check
     bool m_bwdFail {};                          ///< should backward transformation fail?

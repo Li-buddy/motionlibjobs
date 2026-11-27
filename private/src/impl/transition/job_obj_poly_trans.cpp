@@ -36,7 +36,7 @@
 #include "motion/kinematics/common/kin_basic_types_helper.h"
 #include "motion/core/extension/i_kin_cfg.h"
 #include "motion/core/extension/i_obj_kin.h"
-
+#include "motion/core/extension/i_kin_data.h"
 
 
 
@@ -620,6 +620,14 @@ job::JobResult JobObjPolyTrans::insertCommand()
     MOTION_CORE_TRACE_ERROR("Could not read the insert command helper: 0x%x", static_cast<std::uint32_t>(res));
     return res;
   }
+
+  //store the post corner cmd when re-entry data collection is enabled
+  cmd::ICmdFrame* cmdFramePostCorner {};
+  if (m_iObjPtr->get()->toIObjKin()->getData()->getASUBData().getAdditionalReentryDataCollection())
+  { 
+    cmdFramePostCorner = m_iCmd->get()->getFrame()->getNewer();
+  }
+
   // insert new command
   const IGeometryReadWritePtr* pathGeoInterInsert {};
   const cmd::kin::IKinCmd* insertCmd {};
@@ -628,6 +636,17 @@ job::JobResult JobObjPolyTrans::insertCommand()
   {
     MOTION_CORE_TRACE_ERROR("insertNewKinCmd() failed with error code: 0x%x", static_cast<std::uint32_t>(resCmd));
     return job::JobResult::ERR_NOK;
+  }
+
+  //Mark the pre-corner command in the following commands up to the post corner command
+  if (cmdFramePostCorner)
+  {
+    resCmd = m_iCmd->get()->toIKinCmd()->getPreCorner().markPreCornerTo(cmdFramePostCorner);
+    if (cmd::cmdStatusFailed(resCmd))
+    {
+      MOTION_CORE_TRACE_ERROR("markPreCornerTo() failed with error code: 0x%x", static_cast<std::uint32_t>(resCmd));
+      return job::JobResult::ERR_NOK;
+    }
   }
 
   NoBlendingToPrevCmd* noBlendingToPrevCmd {};

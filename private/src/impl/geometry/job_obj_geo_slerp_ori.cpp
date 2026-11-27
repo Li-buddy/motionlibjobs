@@ -10,7 +10,7 @@
 /// without express authorization is prohibited. Offenders will be held liable for the payment of damages.
 /// All rights reserved in the event of the grant of a patent, utility model or design.
 ///
-/// 
+///
 
 
 // ---------------------------------------------------------------------------
@@ -26,6 +26,7 @@
 #include "motion/core/extension/i_obj.h"
 #include "motion/core/extension/i_obj_kin.h"
 #include "motion/core/extension/i_kin_cfg.h"
+#include "motion/jobs/interface/i_kin_cmd.h"
 #include "motion/jobs/interface/i_cmd.h"
 #include "motion/jobs/interface/i_cmd_frame.h"
 
@@ -91,7 +92,7 @@ JobResult JobObjGeoSlerpOri::addJobsToJoblist(IJobList* jobList, JobListTypes jo
   switch (jobListType)
   {
     case JobListTypes::JOB_JOBLISTTYPE_PREPARATION:
-      jobList->addJob([self = this] () { return self->setOriDir(); }, "JobObjSlerpOri::setOriDir()", SectionNameList::g_checkGeo.getID());
+      jobList->addJob([self = this] () { return self->determineOriMode(); }, "JobObjSlerpOri::determineOriMode()", SectionNameList::g_checkGeo.getID());
       break;
 
     case JobListTypes::JOB_JOBLISTTYPE_GEOMETRY:
@@ -122,9 +123,14 @@ JobResult JobObjGeoSlerpOri::registerInputs(IJobDataHandler* handler)
   }
 
   std::vector<JobResult> results;
-  results.push_back(IObjPtr::registerRead(handler, &job::SectionNameList::g_objData, job::SectionMatchMode::MATCH_SECTION_EXACT, "JobObjSlerpOri::registerInputs()", m_iObjPtr));
-  results.push_back(ICmdPtr::registerRead(handler, &job::SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjSlerpOri::registerInputs()", m_cmd));
-  results.push_back(OriDir1D::registerRead(handler, &job::SectionNameList::g_getAbsEndPos, job::SectionMatchMode::MATCH_SECTION_EXACT, "JobObjSlerpOri::registerInputs()", m_oriDir1D));
+  results.push_back(IObjPtr::registerRead(handler, &job::SectionNameList::g_objData, job::SectionMatchMode::MATCH_SECTION_EXACT, "JobObjGeoSlerpOri::registerInputs()", m_iObjPtr));
+  results.push_back(ICmdPtr::registerRead(handler, &job::SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjGeoSlerpOri::registerInputs()", m_cmd));
+  results.push_back(IGeometryReadPtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjGeoSlerpOri::registerInputs()", m_geoIF));
+  results.push_back(KinAxsCfg::registerRead(handler, &SectionNameList::g_checkGeo, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjGeoSlerpOri::registerInputs()", m_kinAxsCfg));
+  results.push_back(OriDir1D::registerRead(handler, &job::SectionNameList::g_getAbsEndPos, job::SectionMatchMode::MATCH_SECTION_EXACT, "JobObjGeoSlerpOri::registerInputs()", m_oriDir1D));
+
+  // ignore the result here and allow the pointers to be invalid later
+  KinStartPos::registerRead(handler, &SectionNameList::g_initJointTrafo, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjGeoSlerpOri::registerInputs()", m_startPosACS);
 
   JobResult result = checkResultsVector(results);
   if (jobStatusFailed(result))
@@ -143,9 +149,12 @@ JobResult JobObjGeoSlerpOri::registerOutputs(IJobDataHandler* handler)
   {
     return JobResult::ERR_INVALID_POINTER;
   }
-  JobResult result = IGeoOriPtr::registerPublish(handler, &SectionNameList::g_cmdData, "JobObjGeoSlerpOri::registerOutputs()", &m_iGeoOriPtr);
 
-  return result;
+  std::vector<JobResult> results;
+  results.push_back(IGeoOriPtr::registerPublish(handler, &SectionNameList::g_cmdData, "JobObjGeoSlerpOri::registerOutputs()", &m_iGeoOriPtr));
+  results.push_back(OriMode1DJD::registerPublish(handler, &job::SectionNameList::g_checkGeo, "JobObjGeoSlerpOri::registerOutputs()", &m_oriMode1D));
+
+  return checkResultsVector(results);
 }
 
 std::string JobObjGeoSlerpOri::getJobString() const
@@ -153,32 +162,133 @@ std::string JobObjGeoSlerpOri::getJobString() const
   return "geoSlerpOri()";
 }
 
-JobResult JobObjGeoSlerpOri::setOriDir()
+bool JobObjGeoSlerpOri::doHintsImplyJump(const TrafoHints& hints) const
 {
-  cmd::OriMode oriMode {};
-  if (m_oriDir1D->get() == cmd::AddAttributes::NEG_ROT_DIR)
+  if (!m_geoIF || !m_startPosACS || !m_cmd)
   {
-    oriMode = cmd::OriMode::NEG_DIR;
+    return true; // cannot check, assume jump
   }
-  if (m_oriDir1D->get() == cmd::AddAttributes::POS_ROT_DIR)
+  auto geo = m_geoIF->get();
+  auto kinPoseInfo = geo->getKinPoseInfo();
+
+  // Check whether these hints imply a jump at path start
+  cmd::KinPose startPosePCS;
+  if (jobStatusFailed(geo->getGeoKinPoseStart(startPosePCS)))
   {
-    oriMode = cmd::OriMode::POS_DIR;
+    return true;
+  }
+  cmd::KinPose startPoseACSUsingHints;
+  if (jobStatusFailed(m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(startPosePCS, startPoseACSUsingHints, {.m_hints = hints}, cmd::CoordSys::PCS, cmd::CoordSys::ACS)))
+  {
+    return true;
+  }
+  for (size_t i = 0; i < MAX_AXES_PER_KIN; i++)
+  {
+    if (kinPoseInfo.m_axisInfo[i] == cmd::AxisInfo::TRAFO_MEMBER)
+    {
+      if (std::abs(startPoseACSUsingHints.m_axes[i] - m_startPosACS->get().m_axes[i]) > motion::core::STD_EPS)
+      {
+        return true; // jump detected
+      }
+    }
+  }
+  return false; // no jump detected
+}
+
+bool JobObjGeoSlerpOri::doesCurrentOriModeRespectAxisLimits() const
+{
+  if (!m_geoIF || !m_startPosACS)
+  { // We cannot confidently set hints when we do not know the original start position
+    return false;
+  }
+  auto geo = m_geoIF->get();
+  // find midway pose on path in ACS
+  double ipoLength;
+  if (jobStatusFailed(geo->getGeoIpoLength(ipoLength)))
+  {
+    return false;
+  }
+  cmd::KinPose midwayPosePCS;
+  if (jobStatusFailed(geo->getGeoKinPoseFromIpoParam(0.5 * ipoLength, midwayPosePCS)))
+  {
+    return false;
+  }
+  cmd::KinPose midwayPoseACS;
+  if (jobStatusFailed(m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(midwayPosePCS, midwayPoseACS, {.m_hints = TrafoHints()}, cmd::CoordSys::PCS, cmd::CoordSys::ACS)))
+  {
+    return false;
   }
 
-  if (oriMode != cmd::OriMode::DEFAULT)
+  // set hints for all trafo members to the midway pose in ACS
+  TrafoHints hints {};
+  auto kinPoseInfo = geo->getKinPoseInfo();
+  for (size_t i = 0; i < MAX_AXES_PER_KIN; i++)
   {
-    if ((m_oriCap == cmd::OriCap::ORI_1D_Z) ||
-        (m_oriCap == cmd::OriCap::ORI_1D_Y) ||
-        (m_oriCap == cmd::OriCap::ORI_1D_X))
+    if (kinPoseInfo.m_axisInfo[i] == cmd::AxisInfo::TRAFO_MEMBER)
     {
-      m_slerpIpo->setOriMode(oriMode);
+      hints.m_values[i] = midwayPoseACS.m_axes[i];
+      hints.m_hintValid[i] = true;
     }
-    else
+  }
+
+  if (doHintsImplyJump(hints))
+  {
+    return false; // jump detected, do not set hints
+  }
+
+  // find end pose in ACS using the hints
+  cmd::KinPose endPosePCS;
+  if (jobStatusFailed(geo->getGeoKinPoseEnd(endPosePCS)))
+  {
+    return false;
+  }
+  cmd::KinPose endPoseACS;
+  if (jobStatusFailed(m_cmd->get()->toIKinCmd()->runBwdTrafoJobListWithAddData(endPosePCS, endPoseACS, {.m_hints = hints}, cmd::CoordSys::PCS, cmd::CoordSys::ACS)))
+  {
+    return false;
+  }
+
+  // determine whether found end pose complies with axis limits
+  bool withinLimits {true};
+  for (size_t i = 0; i < MAX_AXES_PER_KIN && withinLimits; i++)
+  {
+    if (kinPoseInfo.m_axisInfo[i] == cmd::AxisInfo::TRAFO_MEMBER)
     {
-      // invalid oriMode for ori capability
-      m_iObjPtr->get()->getDiagnosis()->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_GEOMETRY, DETAILED_DIAG_GEO_INVALID_ORI_ATTRIBUTE, m_cmd->get()->getFrame()->getSourceInfo(),
-                                                   __FILE__, __FUNCTION__, __LINE__);
+      withinLimits = withinLimits && m_kinAxsCfg->get().m_axsCfg[i]->getLimPosMin() <= endPoseACS.m_axes[i];
+      withinLimits = withinLimits && m_kinAxsCfg->get().m_axsCfg[i]->getLimPosMax() >= endPoseACS.m_axes[i];
     }
+  }
+  return withinLimits;
+}
+
+JobResult JobObjGeoSlerpOri::determineOriMode()
+{
+  auto userHasSpecifiedDirection = m_oriDir1D->get() == cmd::AddAttributes::NEG_ROT_DIR || m_oriDir1D->get() == cmd::AddAttributes::POS_ROT_DIR;
+  auto has1DOrientationCap = (m_oriCap == cmd::OriCap::ORI_1D_X) || (m_oriCap == cmd::OriCap::ORI_1D_Y) || (m_oriCap == cmd::OriCap::ORI_1D_Z);
+
+  // note that the below cases are mutually exclusive, so only one of the following blocks will be executed
+  if (userHasSpecifiedDirection && has1DOrientationCap)
+  { // use user specified direction
+    auto oriMode = m_oriDir1D->get() == cmd::AddAttributes::NEG_ROT_DIR ? cmd::OriMode::NEG_DIR : cmd::OriMode::POS_DIR;
+    setOriMode(oriMode);
+  }
+
+  if (!userHasSpecifiedDirection && has1DOrientationCap)
+  { // find shortest option that works within axis limits
+    for (auto oriMode : {cmd::OriMode::DEFAULT, cmd::OriMode::POS_DIR, cmd::OriMode::NEG_DIR}) // this may check the same orientation direction twice if POS is shorter or none work - this is accepted
+    {
+      setOriMode(oriMode);
+      if (doesCurrentOriModeRespectAxisLimits())
+      {
+        return JobResult::STS_OK;
+      }
+    }
+    setOriMode(cmd::OriMode::DEFAULT);
+  }
+
+  if (userHasSpecifiedDirection && !has1DOrientationCap)
+  { // user specified directions are only supported for 1d orientation capabilities
+    m_iObjPtr->get()->getDiagnosis()->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_GEOMETRY, DETAILED_DIAG_GEO_INVALID_ORI_ATTRIBUTE, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__);
   }
 
   return JobResult::STS_OK;
@@ -257,7 +367,7 @@ JobResult JobObjGeoSlerpOri::getGeoOriDeriv(double pathWay, ::motion::core::cmd:
     double angleWayMax = m_slerpIpo->getDeltaAngle();
     angleWay = angleWayMax - angleWay;
   }
-  
+
   switch (order)
   {
     case math::DerivOrder::DER_0:
@@ -347,6 +457,14 @@ JobResult JobObjGeoSlerpOri::getFlagOriMove(bool& flagOriMove)
 }
 
 
+void JobObjGeoSlerpOri::setOriMode(const ::motion::core::cmd::OriMode newOriMode)
+{
+  m_consistencyCounter++;
+  m_slerpIpo->setOriMode(newOriMode);
+  m_oriMode1D.set(newOriMode);
+}
+
+
 JobResult JobObjGeoSlerpOri::setGeoOriStart(const ::motion::core::cmd::OrientationT& newOri)
 {
   m_consistencyCounter++;
@@ -360,7 +478,7 @@ JobResult JobObjGeoSlerpOri::setGeoOriEnd(const ::motion::core::cmd::Orientation
 {
   m_consistencyCounter++;
   m_slerpIpo->setOriEnd(newOri);
-  
+
   return JobResult::STS_OK;
 }
 

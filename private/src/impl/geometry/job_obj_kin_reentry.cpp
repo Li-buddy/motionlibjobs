@@ -65,7 +65,7 @@ JobResult JobObjKinReEntry::addJobsToJoblist(IJobList* jobList, JobListTypes job
     default:
       break;
   }
-  
+
   return result;
 }
 
@@ -79,6 +79,7 @@ JobResult JobObjKinReEntry::registerInputs(IJobDataHandler* handler)
   std::vector<JobResult> results;
   results.push_back(IObjPtr::registerRead(handler, &SectionNameList::g_objData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjKinReEntry::prepareTargetPos()", m_iObjPtr));
   results.push_back(ObjKinData::registerRead(handler, &SectionNameList::g_objData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjKinReEntry::prepareTargetPos()", m_kinData));
+  results.push_back(ObjKinCfg::registerRead(handler, &SectionNameList::g_objData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjKinReEntry::prepareTargetPos()", m_kinCfg));
   results.push_back(ICmdPtr::registerRead(handler, &SectionNameList::g_modifyEndPos, SectionMatchMode::MATCH_SECTION_BEFORE,        "JobObjKinReEntry::prepareTargetPos()", m_cmd));
   results.push_back(cmd::kin::KinCmdReentryData::registerRead(handler, &SectionNameList::g_modifyEndPos, SectionMatchMode::MATCH_SECTION_BEFORE, "JobObjKinReEntry::prepareTargetPos()", m_cmdData));
   results.push_back(IGeometryReadWritePtr::registerRead(handler, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "JobObjKinReEntry::prepareTargetPos()", m_iGeoIf));
@@ -139,13 +140,13 @@ JobResult JobObjKinReEntry::prepareTargetPos()
 
   const auto threadState = reEntryData.getThreadState();
 
-  if (motion::core::data::IKinReEntryData::ReEntryThreadState::FAILED == threadState)
+  if (motion::core::data::IKinReEntryData::ThreadState::FAILED == threadState)
   {
     MOTION_CORE_TRACE_ERROR("%s", "ReEntry command failed, because the interrupted commands could not be re-created");
     return job::JobResult::ERR_NOK;
   }
 
-  if (motion::core::data::IKinReEntryData::ReEntryThreadState::REENTRY_DONE != threadState)
+  if (motion::core::data::IKinReEntryData::ThreadState::DONE != threadState)
   {
     // the background thread is still working
     return job::JobResult::STS_PRE_WAIT_ACTIVE;
@@ -173,15 +174,17 @@ JobResult JobObjKinReEntry::determineTargetPos(motion::core::data::IKinReEntryDa
     return JobResult::ERR_INVALID_POINTER;
   }
 
+  if (approachPoint == motion::core::cmd::ReEntryApproach::USE_CONFIGURATION_VALUE)
+  {
+    approachPoint = m_kinCfg->get()->getKinReentryCfg().getApproachPoint();
+  }
+
   switch (approachPoint)
   {
     case motion::core::cmd::ReEntryApproach::START_POINT:
       m_iGeoIf->get()->setGeoKinPoseEnd(reEntryData.getReEntryTargetKinPosePCS());
       break;
-    case motion::core::cmd::ReEntryApproach::INTERRUPT_PERCENT_POINT://ToDo: implement percent point approach
-      m_iGeoIf->get()->setGeoKinPoseEnd(reEntryData.getInterruptedKinPosePCS());
-      break;
-    case motion::core::cmd::ReEntryApproach::INTERRUPT_LENGTH_POINT:
+    case motion::core::cmd::ReEntryApproach::INTERRUPTED_POINT://ToDo: implement percent point approach
       m_iGeoIf->get()->setGeoKinPoseEnd(reEntryData.getInterruptedKinPosePCS());
       break;
     case motion::core::cmd::ReEntryApproach::END_POINT:
@@ -196,7 +199,7 @@ JobResult JobObjKinReEntry::determineTargetPos(motion::core::data::IKinReEntryDa
 
 JobResult JobObjKinReEntry::takeOverDynamicLimits(const motion::core::data::IKinReEntryData& reEntryData)
 {
-  auto* restartCmd = reEntryData.getRestartCommand();
+  auto* restartCmd = reEntryData.getRestartCommandStorage();
   if (restartCmd == nullptr)
   {
     return JobResult::ERR_INVALID_POINTER;

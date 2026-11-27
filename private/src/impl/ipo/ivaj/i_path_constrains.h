@@ -76,13 +76,14 @@ namespace motion
         //! @param[in]   axisDynFact axis dynamics limitations (relative, optional)
         //! @param[in]   pathLimits  commanded path dynamic limits
         //! @param[in]   accRadialLim radial acceleration limit (optional, 0.0 means no limit)
+        //! @param[in]   suppressRawIpoACS  true: suppress the raw ipo ACS (no zone splitting from axis derivatives); false: use the complete raw ipo
         //! @param[in]   trjHelper   trajectory helper for calculating a velocity based on a simple VA profile
         //! @param[in]   geoRead     pointer to the geometry read interface
         //! @param[in]   mainDiag    main diagnosis code (in case of an error)
         //! @param[in]   diagnosis   pointer to the diagnosis object (will be filled - but not sent - in case of an error); caller must still set the source information and send the diagnosis
         //! @return  true on success
         virtual bool init(const GeoFunct& geoFunct, const ::motion::core::cmd::KinAxsCfgT& axisConfig, const cmd::DynamicLimitsT* axisDynFact, 
-		                  ::motion::core::ipo::ZoneLimits &pathLimits, double accRadialLim, ITrajectoryHelper* trjHelper, IGeometryRead* geoRead,
+		                  ::motion::core::ipo::ZoneLimits &pathLimits, double accRadialLim, bool suppressRawIpoACS, ITrajectoryHelper* trjHelper, IGeometryRead* geoRead,
                           std::uint32_t mainDiag, dia::IDia* diagnosis) = 0;
 
         //! @brief check the dynamics data and determines if and where the given zone should be splitted

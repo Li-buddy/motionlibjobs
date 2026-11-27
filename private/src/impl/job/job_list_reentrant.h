@@ -118,7 +118,7 @@ namespace motion
         struct JobEntry
         {
           SectionSeq m_sectionSeq {}; //!< sequence number of the section in which the job is executed
-          const char *m_name;     //!< name of the job (for better debugging)
+          const char *m_name {};      //!< name of the job (for better debugging)
           ReentrantJobMemberPtr m_job;   //!< the job itself
         };
 

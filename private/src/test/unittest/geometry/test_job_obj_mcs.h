@@ -3,6 +3,8 @@
 // ---------------------------------------------------------------------------
 // Include Files
 // ---------------------------------------------------------------------------
+#include <algorithm>
+
 #include "xTST_Test.h"
 #include "motion/jobs/defines/job_data_defs.h"
 #include "motion/jobs/defines/kin_cmd_data_defs.h"
@@ -64,7 +66,7 @@ public:
   HRESULT doTest();
 
   /// @brief Test some failing register calls.
-  /// @param[in]  isEternal   false: MCS trafo, true: eternal command option 
+  /// @param[in]  isEternal   false: MCS trafo, true: eternal command option
   /// @return                 S_OK, when the test was successful.
   HRESULT testRegisterFails( bool isEternal );
 
@@ -100,9 +102,25 @@ public:
   /// @return  S_OK, when the test was successful
   HRESULT axisCheckTest();
 
+  /// @brief Test that checks that hints passed via the context are passed to the trafo
+  /// @return  S_OK, when the test was successful
+  HRESULT hintsGetPassedToTrafoTest();
+
+  /// @brief Tests that hints that lead to jumps are handled correctly
+  /// @return  S_OK, when the test was successful
+  HRESULT hintCalculationHandlesJumpsTest();
+
+  /// @brief Tests that hints that are unnecessary are handled correctly
+  /// @return  S_OK, when the test was successful
+  HRESULT hintCalculationHandlesUnnecessaryHintsTest();
+
+  /// @brief Tests that hints are calculated and passed to the trafo correctly
+  /// @return  S_OK, when the test was successful
+  HRESULT hintsGetCalculatedAndPassedTest();
+
   /// @brief Check the position data for cartesion simple trafo
   /// @param[in]  checkData      data to be checked
-  /// @param[in]  expectedData   expected data 
+  /// @param[in]  expectedData   expected data
   /// @return  true if the data matches
   bool checkPosResultsSimpleTrafo(const motion::core::cmd::KinPose* checkData, const motion::core::cmd::KinPose* expectedData);
 
@@ -111,9 +129,97 @@ public:
   /// @param[in,out] kinPosData     position values of all axes and pose of a kinematics
   /// @param[in,out] kinPos         registered output of the kinPos
   /// @param[out]    posTypeResult  position type of the activated axis (for test check functions)
-  void activateXYZAxs(int xyz, motion::core::cmd::KinPose* kinPosData, motion::core::KinematicsPos* kinPos, motion::core::cmd::PosCap& posTypeResult);
+  static void activateXYZAxs(int xyz, motion::core::cmd::KinPose* kinPosData, motion::core::KinematicsPos* kinPos, motion::core::cmd::PosCap& posTypeResult);
 
 private: // types
+  class MockGeometryReadWithPoses : public test::MockGeometryRead
+  {
+  public:
+    motion::core::job::JobResult getGeoKinPoseFromIpoParam(double /*ipoParam*/, motion::core::cmd::KinPose& kinPose, motion::core::job::PathReference /*ref*/ = motion::core::job::PathReference::PATH_START) override
+    {
+      kinPose = m_idmPose;
+      return m_jobResult;
+    }
+
+    motion::core::job::JobResult getGeoKinPoseStart(motion::core::cmd::KinPose& kinPose) const override
+    {
+      kinPose = m_startPose;
+      return m_jobResult;
+    }
+
+    motion::core::job::JobResult getGeoKinPoseEnd(motion::core::cmd::KinPose& kinPose) const override
+    {
+      kinPose = m_endPose;
+      return m_jobResult;
+    }
+
+    motion::core::job::JobResult getGeoIpoLength(double& ipoLength) override
+    {
+      ipoLength = m_ipoLength;
+      return m_jobResult;
+    }
+
+    motion::core::cmd::KinPose m_startPose {};
+    motion::core::cmd::KinPose m_idmPose {};
+    motion::core::cmd::KinPose m_endPose {};
+    double m_ipoLength {1.0};
+  };
+
+  class MockCmdKinWithHintInfluence : public test::MockCmdKin
+  {
+  public:
+    motion::core::job::JobResult runBwdTrafoJobListWithAddData(const motion::core::cmd::KinPose& inputPos, motion::core::cmd::KinPose& outputPos, const motion::core::job::AdditionalDataForTrafoJobList& addData, motion::core::cmd::CoordSys /*inCOS*/ = motion::core::cmd::CoordSys::PCS, motion::core::cmd::CoordSys /*outCOS*/ = motion::core::cmd::CoordSys::ACS) override
+    {
+      outputPos = inputPos;
+      if (!addData.m_hints.has_value())
+      {
+        return motion::core::job::JobResult::ERR_NOK;
+      }
+      if (m_letHintsInfluenceEndPose && isEqualKinPose(m_endPose, inputPos) && !areEmptyHints(addData.m_hints.value()))
+      {
+        outputPos.m_axes[m_wiggleAxis] += 1.0;
+      }
+      if (m_letHintsCreateJumpOnStartPose && isEqualKinPose(m_startPose, inputPos) && !areEmptyHints(addData.m_hints.value()))
+      {
+        outputPos.m_axes[m_wiggleAxis] += 1.0;
+      }
+      return motion::core::job::JobResult::STS_OK;
+    }
+
+    bool m_letHintsInfluenceEndPose {false};
+    bool m_letHintsCreateJumpOnStartPose {false};
+    size_t m_wiggleAxis {0};
+    motion::core::cmd::KinPose m_startPose {};
+    motion::core::cmd::KinPose m_endPose {};
+  private:
+    bool isEqualKinPose(const motion::core::cmd::KinPose& pos1, const motion::core::cmd::KinPose& pos2) const
+    {
+      for (size_t i = 0; i < motion::core::MAX_AXES_PER_KIN; ++i)
+      {
+        if (pos1.m_axes[i] != pos2.m_axes[i])
+        {
+          return false;
+        }
+      }
+      for (size_t i = 0; i < 3; ++i)
+      {
+        if (pos1.m_pose.m_pos[i] != pos2.m_pose.m_pos[i])
+        {
+          return false;
+        }
+      }
+      if (pos1.m_pose.m_ori != pos2.m_pose.m_ori)
+      {
+        return false;
+      }
+      return true;
+    }
+    bool areEmptyHints(const motion::core::job::TrafoHints& hints) const
+    {
+      return std::none_of(std::begin(hints.m_hintValid), std::end(hints.m_hintValid), [] (bool valid){ return valid; });
+    }
+  };
+
   /// @brief Extends MockJointTrafo to simulate an orientation joint trafo
   /// The mathematical calculation doesn't matter here, it's just necesarry to call the internal axis hint calculattion for 1D orientation
   class MockJointTrafoExt : public test::MockJointTrafo
@@ -124,6 +230,55 @@ private: // types
     {
       return motion::core::joint_trafo::JntTrafoType::ORIENTATION;
     }
+  };
+
+  /// @brief Extends MockJointTrafo to simulate a joint trafo with expected hints
+  class MockJointTrafoWithHints : public test::MockJointTrafo
+  {
+  public:
+    MockJointTrafoWithHints()
+    {}
+
+    motion::core::joint_trafo::JntTrafoResult bwdTrafo(const ::motion::core::cmd::KinPose& inPosition, ::motion::core::cmd::KinPose& /*outPosition*/, motion::core::joint_trafo::CmdLocalData& /*cmdLocalData*/, const ::motion::core::cmd::AxisInfo* axesInfo = nullptr) const override
+    {
+      // Check whether hints were expected but not given or vice versa
+      if (axesInfo == nullptr)
+      {
+        auto areHintsExpected = std::find(std::begin(m_hints.m_hintValid), std::end(m_hints.m_hintValid), true) != std::end(m_hints.m_hintValid);
+        return areHintsExpected ? motion::core::joint_trafo::JntTrafoResult::ERR_PARAMETER_INVALID_VALUE : motion::core::joint_trafo::JntTrafoResult::STS_OK;
+      }
+
+      for (size_t i = 0; i < motion::core::MAX_AXES_PER_KIN; ++i)
+      {
+        // Check if hints are given exactly for the axes for which we expect them
+        if (m_hints.m_hintValid[i] != (axesInfo[i] == motion::core::cmd::AxisInfo::TRAFO_META_HINT))
+        {
+          return motion::core::joint_trafo::JntTrafoResult::ERR_NOK;
+        }
+        // Check if hints have expected values
+        if (m_hints.m_hintValid[i])
+        {
+          if (inPosition.m_axes[i] != m_hints.m_values[i])
+            return motion::core::joint_trafo::JntTrafoResult::ERR_NOK;
+        }
+      }
+      return motion::core::joint_trafo::JntTrafoResult::STS_OK;
+    }
+
+    void setHints(motion::core::job::TrafoHints hints)
+    {
+      m_hints = hints;
+    }
+
+    motion::core::IAmCreatable* createNew() const override
+    {
+      auto* trafo = new MockJointTrafoWithHints();
+      trafo->setHints(m_hints);
+      return trafo;
+    }
+
+  private:
+    motion::core::job::TrafoHints m_hints {};  // ground truth for expected hints in bwdTrafo
   };
 
   // some test environment (including initialization in the constructor)
@@ -145,12 +300,12 @@ private: // types
     motion::core::KinematicsPos m_input;
     motion::core::KinematicsPos m_work;
     motion::core::JointTrafoCapabilities m_jtCapa;
-    test::MockCmdKin m_cmd;
+    MockCmdKinWithHintInfluence m_cmd;
     test::MockCmdFrame m_frame;
     motion::core::ICmdPtr m_cmdPtr;
-    test::MockGeometryRead m_mockGeoRead;
+    MockGeometryReadWithPoses m_mockGeoRead;
     motion::core::IGeometryReadPtr m_geoIF;
-    motion::core::OriDir1D m_oriDir1D {};
+    motion::core::OriMode1DJD m_oriMode1D {};
     const motion::core::KinPoseCapMCSJD* m_capabilitiesMCS {};
     const motion::core::KinPoseCapWCSJD* m_capabilitiesWCS {};
     motion::core::KinPoseCapACSJD m_kinPoseCapACS {};
@@ -175,6 +330,8 @@ private: // types
   };
 
 private: // methods
+  void setExpectedTrafoHints(motion::core::job::TrafoHints hints) const;
+  void setExpectedActiveTrafoHints(TestEnv& env, motion::core::job::TrafoHints hints) const;
 
   /// @brief Get access to the test joint trafo mockup in the ObjectFactory (which will be used for later calls)
   /// @return access to the test joint trafo mockup in the ObjectFactory (which will be used for later calls)

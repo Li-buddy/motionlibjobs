@@ -114,7 +114,7 @@ private: // classes
   };
 
   /// @brief Mockup for the motion object
-  class TestObj : public test::MockObject
+  class TestObj : public test::MockKinObject
   {
   public:
     TestObj() = default;

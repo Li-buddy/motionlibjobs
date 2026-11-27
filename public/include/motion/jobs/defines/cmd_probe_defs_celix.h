@@ -26,6 +26,7 @@ enum class ProbeIndex
   PROBE_1,             ///< probe 1
   PROBE_2              ///< probe 2
 };
+constexpr std::int32_t PROBE_INDEX_MAX = static_cast<std::int32_t>(ProbeIndex::PROBE_2); ///< maximum probe index
 
 /// @brief Probe measuring signal select
 enum class MeasuringSignalSel
@@ -73,7 +74,8 @@ enum class ProbeStatus
   PROBE_IDLE,    ///< probe do nothing
   PROBE_CONFIG,  ///< probe in configure
   PROBE_ACTIVE,  ///< probe is active
-  PROBE_ERROR    ///< probe is error
+  PROBE_ERROR,   ///< probe is error
+  PROBE_ABORT    ///< probe is aborted
 };
 }  // namespace probe
 

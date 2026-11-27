@@ -66,6 +66,7 @@ namespace motion
       SECTION_NAME_CONST(SET_CMD_END_POS_ACS);      ///< section name constant
       SECTION_NAME_CONST(POS_PCS_READY);            ///< section name constant
 
+      SECTION_NAME_CONST(PREP_CUT_COMP_PRE_INIT);   ///< section name constant
       SECTION_NAME_CONST(PREP_CUT_COMP_INIT);       ///< section name constant
       SECTION_NAME_CONST(PREP_CUT_COMP_SHIFT);      ///< section name constant
       SECTION_NAME_CONST(PREP_CUT_COMP_INTERSEC);   ///< section name constant
@@ -208,6 +209,7 @@ namespace motion
         MOTION_LIB_JOBS_API extern Section g_posPCSReady;        //!< ----- Separator section (read only) in which the positions in PCS are available
 
         // --------------------------------- Cut comp 2D --------------------------------
+        MOTION_LIB_JOBS_API extern Section g_prepCutCompPreInit;   //!< This section is used to prepare some init data before first cut comp look ahead takes place
         MOTION_LIB_JOBS_API extern Section g_prepCutCompInit;      //!< This section is used to initialize the cut comp functionality
         MOTION_LIB_JOBS_API extern Section g_prepCutCompShift;     //!< This section is used to call the shift functionality of the cut comp
         MOTION_LIB_JOBS_API extern Section g_prepCutCompIntersec;  //!< This section is used to call the intersection functionality of the cut comp

@@ -109,7 +109,7 @@ namespace motion
       /// Use macro DECLARE_JOB_DATA_TYPE(NAME, BASETYPE) for this.
       /// Keep in mind, that you have to register the command data ID in the basic_structs CPP file.
 
-      DECLARE_JOB_DATA_TYPE(DynamicLimits, DynamicLimitsT);        ///< Dynamic limits of a motion command
+      DECLARE_JOB_DATA_TYPE(DynamicLimits, DynamicLimitsT);        ///< Commanded dynamic limits of a motion command
       DECLARE_JOB_DATA_TYPE(DynamicLimitsFact, DynamicLimitsT);    ///< Factors for dynamic limits of a motion command
 
       DECLARE_JOB_DATA_TYPE(CmdAxisPosition, CmdAxisPositionT);    ///< Target axis position of a motion command
@@ -118,6 +118,7 @@ namespace motion
       DECLARE_JOB_DATA_TYPE(CmdTargetKinPose, CmdKinPose);         ///< Command's target kinematics pose
       DECLARE_JOB_DATA_TYPE(CmdCircleDataJD, CmdCircleData);       ///< Circle Data of a motion command
       DECLARE_JOB_DATA_TYPE(CmdWaitExecData, CmdWaitExecDataT);    ///< Command data for AxsCmdWaitExec and KinCmdWaitExec
+
     }
   }
 }

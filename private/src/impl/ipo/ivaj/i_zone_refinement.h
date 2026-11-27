@@ -67,7 +67,13 @@ namespace motion
 
         //! @brief initializes the zone refinement
         //! @param[in]   axisConfig  axis configuration pointers
-        virtual void init(const::motion::core::cmd::KinAxsCfgT& axisConfig) = 0;
+        //! @param[in]   suppressRawIpoACS  flag to suppress axis parts at raw ipo
+        virtual void init(const::motion::core::cmd::KinAxsCfgT& axisConfig, bool suppressRawIpoACS) = 0;
+
+        //! @brief initializes the (optional) zone refinement by the radial acceleration limit
+        //! @param[in]   accRadialLim  radial acceleration limit (<= 0: inactive)
+        //! @param[in]   pathVelMax    commanded maximum path velocity
+        virtual void initRadialAcc(double /*accRadialLim*/, double /*pathVelMax*/) {}
 
         //! @brief compare path constraints and geometry data at start and end of the zone
         //!        and determines if and where the given zone should be splitted

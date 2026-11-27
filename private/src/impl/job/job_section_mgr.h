@@ -83,9 +83,9 @@ namespace motion
 
         struct Data
         {
-          std::string m_name;
-          std::uint32_t m_id;
-          std::uint32_t m_seqNr;
+          std::string m_name {};
+          std::uint32_t m_id {};
+          std::uint32_t m_seqNr {};
         };
 
       private: // method

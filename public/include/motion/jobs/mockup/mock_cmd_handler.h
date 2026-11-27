@@ -90,6 +90,8 @@ namespace test {
     motion::core::cmd::CmdResult gcTrigger() override { return m_returnValue; }
     motion::core::cmd::CmdResult prepareAllEternalCmdOptBeforeRunning() override { return m_returnValue; }
     motion::core::cmd::CmdResult removeOptionWithoutExit(const std::string& /*optName*/) override{ return m_returnValue; }
+    [[nodiscard]] ActiveCmdOptStateHandle exportActiveCmdOptState() const override { return nullptr; }
+    motion::core::cmd::CmdResult restoreActiveCmdOptState(ActiveCmdOptStateHandle /*state*/) override { return m_returnValue; }
 
     // ----------------------------- Test methods ---------------------------------
 

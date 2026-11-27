@@ -61,6 +61,7 @@ Section motion::core::job::SectionNameList::g_setCmdEndPosPCS(    SECTION_SET_CM
 Section motion::core::job::SectionNameList::g_setCmdEndPosACS(    SECTION_SET_CMD_END_POS_ACS_NAME);
 Section motion::core::job::SectionNameList::g_posPCSReady(        SECTION_POS_PCS_READY_NAME);
 
+Section motion::core::job::SectionNameList::g_prepCutCompPreInit(   SECTION_PREP_CUT_COMP_PRE_INIT_NAME);
 Section motion::core::job::SectionNameList::g_prepCutCompInit(      SECTION_PREP_CUT_COMP_INIT_NAME);
 Section motion::core::job::SectionNameList::g_prepCutCompShift(     SECTION_PREP_CUT_COMP_SHIFT_NAME);
 Section motion::core::job::SectionNameList::g_prepCutCompIntersec(  SECTION_PREP_CUT_COMP_INTERSEC_NAME);
@@ -158,6 +159,7 @@ std::vector<std::string> motion::core::job::SectionNameList::getSectionNameList(
   res.push_back( g_setCmdEndPosPCS.getName( ) );
   res.push_back( g_setCmdEndPosACS.getName( ) );
   res.push_back( g_posPCSReady.getName( ) );
+  res.push_back( g_prepCutCompPreInit.getName());
   res.push_back( g_prepCutCompInit.getName());
   res.push_back( g_prepCutCompShift.getName());
   res.push_back( g_prepCutCompIntersec.getName());

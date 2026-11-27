@@ -127,11 +127,11 @@ namespace motion
         //! @param[in,out] clusters the cluster data, that have to be adapted
         //! @param[in]     startIdx start index where was merged
         //! @param[in]     endIdx   end index where was merged
-        void adaptClusters(std::vector<ClusterData>& clusters, std::size_t startIdx, std::size_t endIdx);
+        static void adaptClusters(std::vector<ClusterData>& clusters, std::size_t startIdx, std::size_t endIdx);
 
         //! @brief remove all clusters from the given vector, that are of size 1
         //! @param[in,out] clusters the cluster data, that should be cleaned
-        void removeSizeOneClusters(std::vector<ClusterData>& clusters);
+        static void removeSizeOneClusters(std::vector<ClusterData>& clusters);
 
         //! @brief read the kinematic parameters from the given key-value-pair map and set the factors for the merge decision
         //! @param[in]   kinParam   the kinematic parameters to be considered for the merge decision
@@ -188,7 +188,7 @@ namespace motion
         /// 
         /// @param[in,out] dest       First zone, where the merged effective limits are stored (and which is kept active)
         /// @param[in]     src2       Second zone, which is merged into the first one (and which is not kept active)
-        void mergeZoneEffectiveLimits(::motion::core::ipo::ZoneEffLimits& dest, const ::motion::core::ipo::ZoneEffLimits& src2) const;
+        static void mergeZoneEffectiveLimits(::motion::core::ipo::ZoneEffLimits& dest, const ::motion::core::ipo::ZoneEffLimits& src2);
 
       private:  // data
 

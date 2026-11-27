@@ -91,7 +91,7 @@ namespace motion::core::job
     /// @brief helper to determine the axis index of the most dominant axis
     /// @param[in]  axsVal        values of the axes
     /// @return the axis index of the most dominant axis
-    std::uint32_t getMostDominantAxisIdx(const double* axsVal);
+    static std::uint32_t getMostDominantAxisIdx(const double* axsVal);
 
     /// @brief calculate the start direction vector of the own command (in ACS)
     /// @param[out] startDir      output: start direction

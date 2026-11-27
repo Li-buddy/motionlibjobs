@@ -144,9 +144,9 @@ namespace motion
     enum class BeltSyncControlFlags : std::uint8_t
     {
       // basis states
-      UNDEF = 0,      ///< initial state 
+      UNDEF = 0,      ///< initial state
       ON,             ///< synchronizing   - optMetaInfo:  PERM_FIRST
-      SYNC,           ///< synchronized    - optMetaInfo:  PERM_AVERAGE 
+      SYNC,           ///< synchronized    - optMetaInfo:  PERM_AVERAGE
       SWITCH,         ///< switch to other belt values - optMetaInfo: PERM_RECOMMAND
       OFF,            ///< desynchronizing - optMetaInfo:  PERM_FINAL
       // MoveJump and HalfJump: intermediate states for SwitchOn (synchronizing)
@@ -163,20 +163,21 @@ namespace motion
       OFF_LAST,       ///< desynchronizing - optMetaInfo: PERM_FINAL
       // intermediate general states for MoveJump and HalfJump
       SYNC_LIFT_UP,   ///< first cmd for SwitchOff, synchronized - optMetaInfo:  PERM_AVERAGE
-                      ///< first cmd for Recommand, synchronized with previous beltSync cmdOption  
+                      ///< first cmd for Recommand, synchronized with previous beltSync cmdOption
       SYNC_LIFT_DOWN, ///< last cmd for SwitchOn , synchronized  - optMetaInfo:  PERM_AVERAGE
-                      ///< last cmd for Recommand, synchronized with current active beltSync cmdOption 
+                      ///< last cmd for Recommand, synchronized with current active beltSync cmdOption
       // basis state
       NTD             ///< nothing to do
     };
 
+    using RetracePointIdxT = std::pair<std::uint64_t, std::uint64_t>; ///< Index of the both retrace points, that are related to this command (only in the generated commands of retrace); lower and upper
 
     //-------------------------------------------------------------------------
     //    MExA SDK supported job data
-    // 
+    //
     // This section defines job data (JobNamedType specializations) for types
     // that are also supported by the MExA SDK.
-    // 
+    //
     // In the MExA SDK, these data types are defined (and to be used) as NamedTypes.
     // Below we will define JobNamedType, to use them in motion core.
     // Use the helper class template JobNamedTypeFromNamedType to define a
@@ -184,8 +185,7 @@ namespace motion
     //
     //-------------------------------------------------------------------------
     using IGeometryReadPtr = job::JobNamedTypeFromNamedType<motion::sdk::containers::IGeometryReadPtr>;  ///< Pointer to interface of the path geometry with read access
-
-
+    
     //-------------------------------------------------------------------------
     // Motion core internal Job Data types
     //
@@ -229,6 +229,7 @@ namespace motion
     DECLARE_JOB_DATA_TYPE( KinStartPos, cmd::KinPose);                     ///< Kinematic start position
     DECLARE_JOB_DATA_TYPE( JointTrafoCapabilities, cmd::CapabilitiesAllT); ///< Array containing the position and orientation capabilities of all active the joint transformations
     DECLARE_JOB_DATA_TYPE(OriDir1D, cmd::AddAttributes);                   ///< Attribute: Direction for 1D orientation movement
+    DECLARE_JOB_DATA_TYPE(OriMode1DJD, cmd::OriMode);                      ///< Calculated orientation mode for 1D orientation movement based on user input and axis limits
     DECLARE_JOB_DATA_TYPE( KinCapabilities, cmd::KinCapabilitiesT);        ///< Resulting capabilities of the kinematics
 
     DECLARE_JOB_DATA_TYPE( GeometryInputLength, double);               ///< Input length for geometry link job list
@@ -277,7 +278,7 @@ namespace motion
 
     DECLARE_JOB_DATA_TYPE(IgnoreBasicWorkAreaInCheck, bool);                 ///< Should the basic work area be ignored in the safe zone checks?
     DECLARE_JOB_DATA_TYPE(IgnoreBasicWorkAreaInExecCheck, bool);             ///< Should the basic work area be ignored in the safe zone checks (in the execution)?
-    DECLARE_JOB_DATA_TYPE(AddDataForTrafoJobListJD, std::uint64_t);          ///< additional data for trafo job list as bit field, e.g. with info use full or current capabilities
+    DECLARE_JOB_DATA_TYPE(AddDataForTrafoJobListJD, job::AdditionalDataForTrafoJobList);  ///< additional data for trafo job list
 
     DECLARE_JOB_DATA_TYPE(BeltSyncControlFlagsJD, BeltSyncControlFlags);     ///< The control flag for BeltSync basis states and intermediate states
     DECLARE_JOB_DATA_TYPE(KinPoseCapMCSJD, cmd::KinPoseCapabilitiesT);       ///< Resulting capabilities of the kinematics pose at MCS from all joint transformations
@@ -287,12 +288,16 @@ namespace motion
     DECLARE_JOB_DATA_TYPE(SuppressBeltSyncRelativeDesynchronizingJD, bool);  ///< This flag signals that the relative desynchronizing for belt sync should be suppressed
     DECLARE_JOB_DATA_TYPE(SuppressCheckAxisPosLimitsInPrepJD, bool);         ///< This flag signals that the check of axis position limits  at end point of cmd should be suppressed in the preparation of the command.
     DECLARE_JOB_DATA_TYPE(SuppressSingularityDetectionJD, bool);             ///< This flag signals that the singularity detection should be suppressed in the preparation of the command.
-    DECLARE_JOB_DATA_TYPE(SuppressRawIpoJD, bool);                           ///< This flag signals that the rawIpo calculation should be suppressed in the preparation of the command. No dynamics are derived from the limits of the axes and there is just one zone per command.
+    DECLARE_JOB_DATA_TYPE(SuppressRawIpoAxisPartJD, bool);                   ///< This flag signals that the rawIpo axis calculations should be suppressed in the preparation of the command. No dynamics are derived from the limits of the axes and there is just one or less (accRadial) zone per command.
 
     DECLARE_JOB_DATA_TYPE(IToolSelectPtr, const job::IToolSelect*);          ///< Pointer to tool data interface
     DECLARE_JOB_DATA_TYPE(KinPoseStartIpoCOS, cmd::KinPose);                 ///< start KinPose of cmd in interpolation COS (ACS or PCS)
     DECLARE_JOB_DATA_TYPE(KinFeedrateScalingFactorJD, double);               ///< factor for scaling of the kinematics' feedrate
     DECLARE_JOB_DATA_TYPE(ProgPosCoordsJD, ProgPosCoords);                   ///< array with information about the programmed coordinates
+
+    DECLARE_JOB_DATA_TYPE(DynamicLimitsAtVelMaxZoneJD, cmd::DynamicLimitsT);      ///< Dynamic limits at the zone with the maximum velocity limit
+
+    DECLARE_JOB_DATA_TYPE(RetracePointIdx, RetracePointIdxT);                ///< Index of the both retrace points, that are related to this command (only in the generated commands of retrace)
 
     // ---------------------------------------------------------------------------
     // Declaration of macros that uses the job data types

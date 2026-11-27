@@ -129,6 +129,17 @@ namespace motion
         const IContainer *m_addData {}; //!< additional data as input for the job list
       };
 
+      struct TrafoHints
+      {
+        double m_values[MAX_AXES_PER_KIN] {0.0};      //!< hints for the transformation calculation
+        bool m_hintValid[MAX_AXES_PER_KIN] {false};   //!< flags for the validity of the hints
+      };
+
+      struct AdditionalDataForTrafoJobList
+      {
+        std::uint64_t m_options {0};           //!< bit field for additional options, e.g. capabilities
+        std::optional<TrafoHints> m_hints {};  //!< hints for the backward transformation calculation, m_hints==nullopt means that no hints are explicitly given (the joblist might use its own hints), m_hints!=nullopt means that the joblist should use the given hints (even if the hints are empty, i.e. all m_hintValid flags are false)
+      };
 
       // ---------------------------------------------------------------------------
       // Declaration of classes and structures

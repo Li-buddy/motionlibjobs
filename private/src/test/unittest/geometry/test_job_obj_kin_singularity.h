@@ -81,6 +81,7 @@ namespace test::JobObjKinSingularity::helper
     }
 
     /// @brief sets the default value of the DataQueue
+    // cppcheck-suppress functionStatic ; this updates the queue instance state
     void setDefaultValue(const DataT& value)
     {
       m_defaultValue = value;

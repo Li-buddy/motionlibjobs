@@ -670,7 +670,7 @@ JobResult JobObjBlending::execBlendingJob( )
       }
     }
 
-    job::JobObjBlending *blendObjTmp = m_oldBlend;
+    const JobObjBlending* blendObjTmp = m_oldBlend;
     std::uint32_t cntActiveBlendings = 1; //This command is in a active blending.
 
     //check the active blendings. But do not check more than allowed.

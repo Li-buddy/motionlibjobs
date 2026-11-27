@@ -138,6 +138,7 @@ HRESULT TestRawIpoIVAJ::doTest()
 
   res |= axsCfgLimTest();
   res |= usageTest();
+  res |= suppressRawIpoACSTest();
   res |= doFailTest();
   res |= noAxesTest();
 
@@ -182,11 +183,11 @@ HRESULT TestRawIpoIVAJ::axsCfgLimTest()
     log(L"\n  init rawIpo...");
     if (test.m_useLimAxsLimits)
     {
-      rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfigRed, nullptr, zoneLimits, 0.0, test.m_pathLength, m_cycleTimeDummy, &dia);
+      rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfigRed, nullptr, zoneLimits, 0.0, false, test.m_pathLength, m_cycleTimeDummy, &dia);
     }
     else
     {
-      rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfig, nullptr, zoneLimits, 0.0, test.m_pathLength, m_cycleTimeDummy, &dia);
+      rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfig, nullptr, zoneLimits, 0.0, false, test.m_pathLength, m_cycleTimeDummy, &dia);
     }
     log(L"\n  run it...");
     LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected error!", true);
@@ -231,7 +232,7 @@ HRESULT TestRawIpoIVAJ::usageTest()
     test::MockDia dia;
 
     setZoneInitial(zoneMgr, pathLimits, 0.0, test.m_pathLength);
-    rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfig, nullptr, pathLimits, 0.0, test.m_pathLength, m_cycleTimeDummy, &dia);
+    rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfig, nullptr, pathLimits, 0.0, false, test.m_pathLength, m_cycleTimeDummy, &dia);
     log(L"\n  run it...");
     LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected error!", true);
     res |= checkZones(test, &zoneMgr);
@@ -239,6 +240,59 @@ HRESULT TestRawIpoIVAJ::usageTest()
 
   log( L"\n" );
   return res;
+}
+
+HRESULT TestRawIpoIVAJ::suppressRawIpoACSTest()
+{
+  log(L"\n<BLUE><b>Suppressed axis (ACS) part test</b></BLUE>");
+
+  constexpr double ACC_RADIAL_LIM = 0.25;   // radial acceleration limit
+  constexpr double CURVATURE = 1.0;         // norm of the second derivative -> circle with radius 1.0
+  const double expVelRad = std::sqrt(ACC_RADIAL_LIM / CURVATURE);   // = 0.5
+  const double pathLength = 2.0 * motion::core::math::PI;           // full circle
+
+  test::MockZoneManager zoneMgr;
+  RawIpoIVAJ rawIpo;
+  TestMockGeoRead geoRead;
+  test::MockDia dia;
+
+  // the axis limits are very restrictive; they must not have any influence when the ACS part is suppressed
+  test::MockAxsCfg axs1Cfg;
+  axs1Cfg.setLim({-2, 2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1});
+  test::MockAxsCfg axs2Cfg;
+  axs2Cfg.setLim({-2, 2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1});
+  ::motion::core::cmd::KinAxsCfgT axisConfig {&axs1Cfg, &axs2Cfg};
+
+  log(L"\nrun a test without a radial acceleration limit (the commanded path limits must be kept)...");
+  ::motion::core::ipo::ZoneLimits pathLimits {1.0, 3.0, 3.0, 4.0, 4.0};
+  setZoneInitial(zoneMgr, pathLimits, 0.0, pathLength);
+  geoRead.setMockCurvature(CURVATURE);
+  rawIpo.init(&zoneMgr, Circle, axisConfig, axisConfig, nullptr, pathLimits, 0.0, true, pathLength, m_cycleTimeDummy, &dia, 0.0, 0.0, nullptr, &geoRead);
+  LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected error!", true);
+  LOG_TEST_RESULT(countZones(&zoneMgr), L"\nUnexpected number of zones found!", static_cast<std::size_t>(1));
+  auto zone = zoneMgr.getFirstZoneOfCmd();
+  LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_velMax, L"\nPath velocity must not be limited by the axis limits!", pathLimits.m_velMax, motion::core::STD_EPS);
+  LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_accMax, L"\nPath acceleration must not be limited by the axis limits!", pathLimits.m_accMax, motion::core::STD_EPS);
+  LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_decMax, L"\nPath deceleration must not be limited by the axis limits!", pathLimits.m_decMax, motion::core::STD_EPS);
+  // without an axis relation the additional limits must be derived from the path limits
+  LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_addLimits.m_decMaxAxsCfg, L"\nAdditional dec limit must be derived from the path limits!", pathLimits.m_decMax, motion::core::STD_EPS);
+  LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_addLimits.m_jrkDecMaxAxsCfg, L"\nAdditional jerk(dec) limit must be derived from the path limits!", pathLimits.m_jrkDecMax, motion::core::STD_EPS);
+
+  log(L"\nrun a test with an active radial acceleration limit (the path velocity must be reduced)...");
+  setZoneInitial(zoneMgr, pathLimits, 0.0, pathLength);
+  geoRead.setMockCurvature(CURVATURE);
+  rawIpo.init(&zoneMgr, Circle, axisConfig, axisConfig, nullptr, pathLimits, ACC_RADIAL_LIM, true, pathLength, m_cycleTimeDummy, &dia, 0.0, 0.0, nullptr, &geoRead);
+  LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected error!", true);
+  zone = zoneMgr.getFirstZoneOfCmd();
+  while (zone)
+  {
+    LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_velMax, L"\nPath velocity must be limited by the radial acceleration!", expVelRad, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(zone->m_effectiveLimits.m_accMax, L"\nPath acceleration must not be limited by the axis limits!", pathLimits.m_accMax, motion::core::STD_EPS);
+    zone = zoneMgr.getNextZone(zone);
+  }
+
+  log( L"\n" );
+  return S_OK;
 }
 
 HRESULT TestRawIpoIVAJ::checkZones(const TestRawIpoIVAJ::TestCaseStruct &test, motion::core::ipo::IZoneManager* zoneMgr)
@@ -290,7 +344,7 @@ HRESULT TestRawIpoIVAJ::doFailTest()
   log(L"\nrun a test, in which the first call to PathConstrains fails...");
   setZoneInitial(zoneMgr, pathLimits, 0.0, 1.25);
 
-  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, 1.25, m_cycleTimeDummy, &dia);
+  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, false, 1.25, m_cycleTimeDummy, &dia);
   pathConst.setErrorPos(0.0);
   LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected succes!", false);
 
@@ -299,14 +353,14 @@ HRESULT TestRawIpoIVAJ::doFailTest()
   const double CMD_WAY = 2.0;
   setZoneInitial(zoneMgr, pathLimits, 0.0, CMD_WAY);
 
-  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, CMD_WAY, m_cycleTimeDummy, &dia);
+  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, false, CMD_WAY, m_cycleTimeDummy, &dia);
   pathConst.setErrorPos(0.5 * CMD_WAY);
   LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected succes!", false);
   pathConst.setErrorPos(1000.0);
 
   log(L"\nrun a test, in which the first call to ZoneRefinement fails...");
   zoneRef.setErrorPos(0.0);
-  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, 1.25, m_cycleTimeDummy, &dia);
+  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, false, 1.25, m_cycleTimeDummy, &dia);
   LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected succes!", false);
   zoneRef.setErrorPos(1000.0);
 
@@ -314,7 +368,7 @@ HRESULT TestRawIpoIVAJ::doFailTest()
   zoneRef.setSplitSize(0.25);
   setZoneInitial(zoneMgr, pathLimits, 0.0, 1.0);
 
-  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, 1.0, m_cycleTimeDummy, &dia);
+  rawIpo.init(&zoneMgr, Line, axisConfig, axisConfig, nullptr, pathLimits, 0.0, false, 1.0, m_cycleTimeDummy, &dia);
   LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected error!", true);
   log(L"\n  expect 4 zones (0-0.25, 0.25-0.5; 0.5-0.75 and 0.75-1.0)...");
   auto zone = zoneMgr.getFirstZoneOfCmd();
@@ -353,7 +407,7 @@ HRESULT TestRawIpoIVAJ::noAxesTest()
     test::MockDia dia;
 
     setZoneInitial(zoneMgr, pathLimits, 0.0, test.m_pathLength);
-    rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfig, nullptr, pathLimits, 0.0, test.m_pathLength, m_cycleTimeDummy, &dia);
+    rawIpo.init(&zoneMgr, test.m_geoFunc, axisConfig, axisConfig, nullptr, pathLimits, 0.0, false, test.m_pathLength, m_cycleTimeDummy, &dia);
     log(L"\n  run it...");
     LOG_TEST_RESULT(rawIpo.createZones(), L"\nUnexpected error!", true);
     log(L"\n    check number of zones (we always expect a single zone, because there are no axis limits)...");
@@ -428,11 +482,13 @@ HRESULT TestRawIpoIVAJ::getPlotData(const PlotTestCaseStruct& test, struct PlotD
   PathConstrains pc;
   test::MockDia dia;
   motion::core::ipo::ZoneLimits pathLimits {test.m_pathLimits.m_vel, test.m_pathLimits.m_acc, test.m_pathLimits.m_dec, test.m_pathLimits.m_jrkAcc, test.m_pathLimits.m_jrkDec};
-  pc.init(test.m_geoFunc, kinAxsCfg, nullptr, pathLimits, 0.0, &th, nullptr, 123, &dia);
+  pc.init(test.m_geoFunc, kinAxsCfg, nullptr, pathLimits, 0.0, false, &th, nullptr, 123, &dia);
 
   test::MockZoneManager zoneMgr;
+  setZoneInitial(zoneMgr, pathLimits, 0.0, test.m_pathLength);
+
   RawIpoIVAJ rawIpo;
-  rawIpo.init(&zoneMgr, test.m_geoFunc, kinAxsCfg, kinAxsCfg, nullptr, pathLimits, 0.0, test.m_pathLength, m_cycleTimeDummy, &dia);
+  rawIpo.init(&zoneMgr, test.m_geoFunc, kinAxsCfg, kinAxsCfg, nullptr, pathLimits, 0.0, false, test.m_pathLength, m_cycleTimeDummy, &dia);
   RETURN_TEST_RESULT_S(rawIpo.createZones(), L"\nUnexpected error!", true);
 
   result.m_stepSize = test.m_pathLength / static_cast<double>(STEPS);

@@ -136,7 +136,7 @@ namespace motion
         /// see getCoordIdx() for usage/use case.
         /// 
         /// @param[in]  idx       index of the requested value
-        /// @return the primary, secondary or perpendicular coordinate index (0 to 2) for the active plane
+        /// @return the primary, secondary or perpendicular coordinate index (0 to 2) for the active plane, or UNSET_IDX if coordinate not exists
         virtual std::uint8_t getPlaneCoordIdx(cmd::ActivePlaneCoordIdx idx) const = 0;
 
 

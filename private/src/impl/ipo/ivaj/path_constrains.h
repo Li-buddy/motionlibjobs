@@ -69,7 +69,7 @@ namespace motion
 
 
         bool init(const GeoFunct& geoFunct, const ::motion::core::cmd::KinAxsCfgT& axisConfig, const cmd::DynamicLimitsT* axisDynFact, 
-		          ::motion::core::ipo::ZoneLimits &pathLimits, double accRadialLim, ITrajectoryHelper* trjHelper, IGeometryRead* geoRead,
+		          ::motion::core::ipo::ZoneLimits &pathLimits, double accRadialLim, bool suppressRawIpoACS, ITrajectoryHelper* trjHelper, IGeometryRead* geoRead,
                   std::uint32_t mainDiag, dia::IDia* diagnosis) final;
         bool init(const GeoFunct& geoFunct, const ::motion::core::cmd::KinAxsCfgT& axisConfig, double totalWay,
                   std::uint32_t mainDiag, dia::IDia* diagnosis);
@@ -87,9 +87,8 @@ namespace motion
 
         //! @brief Calculates the velocity path constraints out of axes derivatives and commanded path constraints
         //! @param[in,out]   data       Position and first three derivatives of all in geometry involved axes at "way" and calculated path constraints
-        //! @param[in]       way        Path parameter at which additional limits (e.g. the radial acc limit) should be calculated
         //! @return  no return value
-        void calcVelPathConstraints(SinglePointData& data, double way);
+        void calcVelPathConstraints(SinglePointData& data);
 
         //! @brief Calculates the acceleration and deceleration path constraints out of axes derivatives and commanded path constraints
         //! @param[in,out]   data       Position and first three derivatives of all in geometry involved axes at "way" and calculated path constraints
@@ -103,8 +102,9 @@ namespace motion
 
         /// @brief Calculates the maximum velocity from radial acceleration.
         /// @param[in] wayIpo The input parameter for the calculation (possibly interpolated way/path value).
+        /// @param[out] pathGeoData cartesian tangent and curvature at wayIpo (only valid when the radial acceleration limit is active)
         /// @return The maximum velocity value.
-        double getVelMaxFromAccRadial(double wayIpo);
+        double getVelMaxFromAccRadial(double wayIpo, PathGeoData& pathGeoData);
 
       private: // types
 
@@ -118,6 +118,7 @@ namespace motion
         double m_accRadialLim {};                                 //!< radial acceleration limit (optional, 0.0 means no limit)
         IGeometryRead* m_geoRead {nullptr};                //!< pointer to the geometry read interface
         std::unique_ptr<geo::IKinPoseDerivNum> m_kinPoseDeriv {geo::getKinPoseDerivNumObject()};      ///< object to calculate derivatives
+        bool m_suppressRawIpoACS {false};                        //!< true: suppress the raw ipo ACS (no zone splitting from axis derivatives); false: use the complete raw ipo
 
         double m_velFactor {1};                                   //!< relative reduction of axis velocity
         double m_accFactor {1};                                   //!< relative reduction of axis acceleration

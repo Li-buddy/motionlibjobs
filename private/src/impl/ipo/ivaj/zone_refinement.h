@@ -66,7 +66,9 @@ namespace motion
         virtual ~ZoneRefinement() noexcept override = default;
 
 
-        void init(const::motion::core::cmd::KinAxsCfgT& axisConfig) final;
+        void init(const::motion::core::cmd::KinAxsCfgT& axisConfig, bool suppressRawIpoACS) final;
+
+        void initRadialAcc(double accRadialLim, double pathVelMax) final;
 
         FindWaySplitResult findWaySplit(double wayStart, double wayEnd, const ZoneData& zone, double &waySplit) final;
 
@@ -93,7 +95,16 @@ namespace motion
         //! @param[in]   endVal       end value
         //! @param[in]   eps          Difference in percent
         //! @return  result of the operation
-        bool checkDifferenceByEps(double startVal, double endVal, double eps);
+        static bool checkDifferenceByEps(double startVal, double endVal, double eps);
+
+        //! @brief Check if the curvature inside the zone may exceed the curvature at the zone boundaries
+        //!        in a way that the radial acceleration limit reduces the velocity (e.g. rounding elements with zero curvature at their ends)
+        //! @param[in]   wayStart     way start of the zone (relative to the command start)
+        //! @param[in]   wayEnd       way end of the zone (relative to the command start)
+        //! @param[in]   zone         zone to be checked
+        //! @param[out]  waySplit     way where the zone should be splitted
+        //! @return  result of the operation
+        FindWaySplitResult checkRadialAcc(double wayStart, double wayEnd, const ZoneData& zone, double& waySplit) const;
 
       private: // types
 
@@ -110,6 +121,15 @@ namespace motion
         const double DIFFER_JRK_START_END = 0.70; //!< factor between start jerk and end jerk
 
         std::vector<std::size_t> m_axsToCheck{};  //!< a helper, that holds the indices of all real axes (might be empty!)
+        bool m_suppressRawIpoACS {false};         //!< true: suppress the raw ipo ACS (no zone splitting from axis derivatives); false: use the complete raw ipo
+
+        const double EPS_TANGENT_ANGLE = 1E-6;    //!< tangent angles [rad] below are interpreted as straight path
+        const double EPS_CURVATURE_REL = 1E-3;    //!< relative tolerance between average curvature and boundary curvature
+        const double CURVATURE_PEAK_FACTOR = 2.0; //!< safety factor maximum/average curvature (polynomial 5th order ~1.9)
+
+        bool m_accRadialActive {false};           //!< true: radial acceleration limit is active
+        double m_accRadialLim {0.0};              //!< radial acceleration limit
+        double m_pathVelMax {0.0};                //!< commanded maximum path velocity
 
       };
     }

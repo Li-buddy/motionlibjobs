@@ -6,7 +6,7 @@
 ///
 /// The reproduction, distribution and utilization of this file as well as the communication of its contents to others
 /// without express authorization is prohibited. Offenders will be held liable for the payment of damages.
-/// All rights reserved in the event of the grant of a patent, utility model or design. 
+/// All rights reserved in the event of the grant of a patent, utility model or design.
 
 
 // ---------------------------------------------------------------------------
@@ -84,7 +84,7 @@ JobResult JobObjToolLengths::addJobsToJoblist(IJobList* jobList, JobListTypes jo
       result = JobResult::ERR_JOB_NOT_FOUND;
       break;
   }
-  
+
   return result;
 }
 
@@ -180,15 +180,15 @@ const motion::core::cmd::OptTLD &JobObjToolLengths::getParam() const
 JobResult JobObjToolLengths::bwdTrafo(const job::JobListContext &context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
-  auto addDataBitField = AddDataForTrafoJobListJD::safeCast(context.m_addData);
-  if (!work || !addDataBitField)
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
+  if (!work || !additionalData)
   {
     // in fact an critical error, because this is an unexpected type
     return JobResult::ERR_INVALID_PARAMETER;
   }
 
   motion::core::cmd::KinPose flangePos;
-  auto res = bwdTrafo(&work->getRef(), flangePos, determineCapForTrafo(addDataBitField->get(), m_capabilities->get()));
+  auto res = bwdTrafo(&work->getRef(), flangePos, determineCapForTrafo(additionalData->get().m_options, m_capabilities->get()));
   if (jobStatusFailed(res))
   {
     return res;
@@ -228,7 +228,7 @@ JobResult JobObjToolLengths::bwdTrafo( const motion::core::cmd::KinPose *tcpPos,
   {
     flangePos.m_pose.m_ori = tcpPos->m_pose.m_ori * m_toolData.get().m_rotation;
   }
-  
+
   // 3. handle additional axes
   for (std::uint16_t cnt = 0; cnt < MAX_AXES_PER_KIN; cnt++)
   {
@@ -241,22 +241,22 @@ JobResult JobObjToolLengths::bwdTrafo( const motion::core::cmd::KinPose *tcpPos,
 JobResult JobObjToolLengths::fwdTrafo(const job::JobListContext &context)
 {
   auto work = KinematicsPos::safeCast(context.m_work);
-  auto addDataBitField = AddDataForTrafoJobListJD::safeCast(context.m_addData);
-  if (!work || !addDataBitField)
+  auto additionalData = AddDataForTrafoJobListJD::safeCast(context.m_addData);
+  if (!work || !additionalData)
   {
     // in fact an critical error, because this is an unexpected type
     return JobResult::ERR_INVALID_PARAMETER;
   }
 
-  cmd::KinCapabilitiesT cap = determineCapForTrafo(addDataBitField->get(), m_capabilities->get());
+  cmd::KinCapabilitiesT cap = determineCapForTrafo(additionalData->get().m_options, m_capabilities->get());
 
   //   1. rotate ori from flange to TCP
   auto& ori = work->getRef().m_pose.m_ori;
   if (applyRotToOri(cap))
   {
     ori = ori * m_toolData.get().m_rotation.conjugate();
-  } 
-  
+  }
+
   // 2. translate pos
   auto& pos = work->getRef().m_pose.m_pos;
   auto posCap = cap.m_posCap;

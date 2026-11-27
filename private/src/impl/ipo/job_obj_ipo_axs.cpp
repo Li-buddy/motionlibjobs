@@ -392,16 +392,13 @@ motion::core::job::JobResult JobObjIpoAxs::copyDataToIpo()
   // write dynamic limits from command to ipo
   m_activeIpo->setCmdMaxVelocity(limits.m_vel);
   m_activeIpo->setActCmdVelocity(limits.m_vel);
-  double cmdJrkAcc = limits.m_jrkAcc;
-  double cmdJrkDec = limits.m_jrkDec;
 
   motion::core::DynamicLimitsHelper::getMeaningfulLimits(limits.m_jrkAcc, limits.m_jrkDec, limits.m_acc, limits.m_dec, velMax, m_iObjPtr->get()->getCycleTime());
   m_activeIpo->setCmdMaxAcceleration(limits.m_acc);
   m_activeIpo->setCmdMaxDeceleration(limits.m_dec);
 
   // only set jerk values for VAJ ipo to avoid fpu error by copying very small jerk values
-  if ( ( fabs(cmdJrkAcc) > STD_JERK_EPS ) &&
-       ( fabs(cmdJrkDec) > STD_JERK_EPS ) )
+  if (m_activeIpo == m_ipoVAJ)
   {
     m_activeIpo->setCmdMaxJerkAcc( limits.m_jrkAcc );
     m_activeIpo->setCmdMaxJerkDec( limits.m_jrkDec );

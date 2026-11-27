@@ -79,6 +79,7 @@ namespace motion
         END_OF_CONTOUR,   ///< indicate the end of a contour
         POST_WAIT_ACTIVE, ///< bit field selector for post wait active state
         MOTION_CMD,       ///< indicates that this command contains an actual motion (motion distance > 0)
+        PREVENT_GARBAGE_COLLECTION, ///< indicates that this command should not be removed from the command buffer by garbage collection
         COUNT             ///< number of flags
       };
 
@@ -101,6 +102,8 @@ namespace motion
         CMD_OPT_TOOL_LENGTHS,
         CMD_OPT_TOOL_SELECT,
         CMD_OPT_RADIAL_ACC_LIMIT,
+        CMD_OPT_RETRACE,
+        CMD_OPT_RETRACE_GENERATED,
       };
 
       /// @brief Get the reference type as string
@@ -154,6 +157,8 @@ namespace motion
           case CmdOptType::CMD_OPT_TOOL_LENGTHS:      return "ToolLengths";
           case CmdOptType::CMD_OPT_TOOL_SELECT:       return "ToolSelect";
           case CmdOptType::CMD_OPT_RADIAL_ACC_LIMIT:  return "RadialAccLimit";
+          case CmdOptType::CMD_OPT_RETRACE:           return "Retrace";
+          case CmdOptType::CMD_OPT_RETRACE_GENERATED: return "RetraceGenerated";
           case CmdOptType::CMD_OPT_UNDEF:             return "undef";
         }
         return "";
@@ -279,6 +284,9 @@ namespace motion
         return "";
       }
 
+
+
+
       namespace axs
       {
         //! Helper to iterate over all non buffered axis commands
@@ -375,8 +383,10 @@ namespace motion
           KIN_CMD_OPT_FEED_GROUP          = static_cast<int>(CmdOptType::CMD_OPT_FEED_GROUP),       /// feedGroup command option
           KIN_CMD_OPT_ACTIVE_PLANE        = static_cast<int>(CmdOptType::CMD_OPT_ACTIVE_PLANE),     /// active plane command option
           KIN_CMD_OPT_TOOL_LENGTHS        = static_cast<int>(CmdOptType::CMD_OPT_TOOL_LENGTHS),     /// tool lengths command option
-          KIN_CMD_OPT_TOOL_SELECT         = static_cast<int>(CmdOptType::CMD_OPT_TOOL_SELECT),      /// tool select command option
+          KIN_CMD_OPT_TOOL_SELECT         = static_cast<int>(CmdOptType::CMD_OPT_TOOL_SELECT),      /// tool select command option0
           KIN_CMD_OPT_RADIAL_ACC_LIMIT    = static_cast<int>(CmdOptType::CMD_OPT_RADIAL_ACC_LIMIT), /// radial acceleration limit command option
+          KIN_CMD_OPT_RETRACE             = static_cast<int>(CmdOptType::CMD_OPT_RETRACE),          /// retrace (logging points during normal preparation)
+          KIN_CMD_OPT_RETRACE_GENERATED   = static_cast<int>(CmdOptType::CMD_OPT_RETRACE_GENERATED),/// retrace generated (added to the generated commands to provide info to the retrace functions)
 
           MAX_VAL                          ///< Helper for loop iterators (add new values above!)
         };
@@ -431,6 +441,11 @@ namespace motion
             case KinCmdType::KIN_CMD_MOVE_HALF_JUMP:        return "KinCmdMoveHalfJump";
             case KinCmdType::KIN_CMD_START_ASUB:            return "KinCmdStartASUB";
             case KinCmdType::KIN_CMD_REENTRY:               return "KinCmdReEntry";
+            case KinCmdType::KIN_CMD_RETRACE_START:         return "KinCmdRetraceStart";
+            case KinCmdType::KIN_CMD_RETRACE_MOVE:          return "KinCmdRetraceMove";
+            case KinCmdType::KIN_CMD_RETRACE_MOVE_ABORT:    return "KinCmdRetraceMoveAbort";
+            case KinCmdType::KIN_CMD_RETRACE_CONTROL:       return "KinCmdRetraceControl";
+
 
             case KinCmdType::KIN_CMD_UNDEF:
             case KinCmdType::MAX_VAL:
@@ -462,6 +477,8 @@ namespace motion
             case KinCmdOptType::KIN_CMD_OPT_TOOL_LENGTHS: return "ToolLengths";
             case KinCmdOptType::KIN_CMD_OPT_TOOL_SELECT: return "ToolSelect";
             case KinCmdOptType::KIN_CMD_OPT_RADIAL_ACC_LIMIT: return "RadialAccLimit";
+            case KinCmdOptType::KIN_CMD_OPT_RETRACE: return "Retrace";
+            case KinCmdOptType::KIN_CMD_OPT_RETRACE_GENERATED: return "RetraceGenerated";
 
             case KinCmdOptType::KIN_CMD_OPT_UNDEF:
             case KinCmdOptType::MAX_VAL:
@@ -477,13 +494,15 @@ namespace motion
         {
           switch (targetCOS)
           {
-            case CmdTargetCOS::UNDEF:  return "UNDEF";
-            case CmdTargetCOS::PCS:    return "PCS";
-            case CmdTargetCOS::WCS:    return "WCS";
-            case CmdTargetCOS::MCS:    return "MCS";
-            case CmdTargetCOS::ACS:    return "ACS";
-            case CmdTargetCOS::CCS:    return "CCS";
-            case CmdTargetCOS::TCS:    return "TCS";
+            case CmdTargetCOS::UNDEF:   return "UNDEF";
+            case CmdTargetCOS::PCS:     return "PCS";
+            case CmdTargetCOS::WCS:     return "WCS";
+            case CmdTargetCOS::MCS:     return "MCS";
+            case CmdTargetCOS::ACS:     return "ACS";
+            case CmdTargetCOS::CCS:     return "CCS";
+            case CmdTargetCOS::TCS:     return "TCS";
+            case CmdTargetCOS::MCS_TCP: return "MCS_TCP";
+
           }
           return "UNDEF";
         }
@@ -495,13 +514,15 @@ namespace motion
         {
           switch (targetCOS)
           {
-            case CmdTargetCOS::UNDEF:  return "Unknown coordinate system";
-            case CmdTargetCOS::PCS:    return "pcs";
-            case CmdTargetCOS::WCS:    return "wcs";
-            case CmdTargetCOS::MCS:    return "mcs";
-            case CmdTargetCOS::ACS:    return "acs";
-            case CmdTargetCOS::CCS:    return "ccs";
-            case CmdTargetCOS::TCS:    return "tcs";
+            case CmdTargetCOS::UNDEF:   return "Unknown coordinate system";
+            case CmdTargetCOS::PCS:     return "pcs";
+            case CmdTargetCOS::WCS:     return "wcs";
+            case CmdTargetCOS::MCS:     return "mcs";
+            case CmdTargetCOS::ACS:     return "acs";
+            case CmdTargetCOS::CCS:     return "ccs";
+            case CmdTargetCOS::TCS:     return "tcs";
+            case CmdTargetCOS::MCS_TCP: return "mcs_tcp";
+
 
           }
           return "Unknown coordinate system";
@@ -544,8 +565,12 @@ namespace motion
         enum class CmdFlag
         {
           EXECUTE_AFTER_DONE = 0,  ///< flag that selects, if the commands execution should be called after the command state was set to DONE; (implemented in cmd::CmdHelper::executeKinMotionCmd())
+          SUSPENDED = 1,           ///< flag that selects if the command is suspended (influences e.g. JobObjIVAJ)
+          ZERO_WAY = 2,            ///< flag that selects if the command has zero way
+          MOVEMENT_CMD = 3,            ///< flag that selects if the command is a movement command (has JobObjIVAJ)
+          IPO_IN_ACS = 4,          ///< flag that selects if the command is interpolated in ACS (has JobObjGeoBaseACS, e.g. MoveDirect); otherwise it is interpolated in PCS
         };
-        constexpr std::size_t NUMBER_OF_CMD_FLAGS = static_cast<std::size_t>(CmdFlag::EXECUTE_AFTER_DONE) + 1;  ///< number of command flags
+        constexpr std::size_t NUMBER_OF_CMD_FLAGS = static_cast<std::size_t>(CmdFlag::IPO_IN_ACS) + 1;  ///< number of command flags
 
       } // namespace kin
 
@@ -580,23 +605,6 @@ namespace motion
         return CmdTypeID {ObjectType::KINEMATIC, kinCmdOptTypeTostring(kinCmdOptType)};
       }
 
-      typedef enum class ReEntryApproach : std::uint32_t
-      {
-        UNDEF = 0,
-        START_POINT,             ///< use the start point of the interrupted command as approach point
-        INTERRUPT_LENGTH_POINT,  ///< use the interrupt point path distance of the interrupted command as approach point
-        INTERRUPT_PERCENT_POINT, ///< use the interrupt point in percent of the interrupted command as approach point
-        END_POINT                ///< use the end point of the interrupted command as approach point
-      } ReEntryApproach;
-
-      /// @brief Return index of approach point selection
-      /// @param[in]  approachPointSelection    approach point selection to be converted
-      /// @return index of the given approach point selection
-      inline std::uint32_t reEntryApproachIndex(ReEntryApproach approachPointSelection)
-      {
-        return static_cast<std::uint32_t>(approachPointSelection);
-      };
-
       /// @brief Converts an approach point selection to string
       /// @param[in]  approachPointSelection    approach point selection to be converted to a string
       /// @return String representation of the given approach point selection
@@ -604,39 +612,65 @@ namespace motion
       {
         switch (approachPointSelection)
         {
+          case ReEntryApproach::USE_CONFIGURATION_VALUE: return "USE_CONFIGURATION_VALUE";
           case ReEntryApproach::START_POINT:             return "START_POINT";
-          case ReEntryApproach::INTERRUPT_LENGTH_POINT:  return "INTERRUPT_LENGTH_POINT";
-          case ReEntryApproach::INTERRUPT_PERCENT_POINT: return "INTERRUPT_PERCENT_POINT";
+          case ReEntryApproach::INTERRUPTED_POINT:       return "INTERRUPTED_POINT";
           case ReEntryApproach::END_POINT:               return "END_POINT";
           default:
             break;
         }
         return "UNDEF";
       }
-      /// @brief Converts a string to an approach point selection
-      /// @param[in]  approachPointSelectionString    approach point selection string
-      /// @return approach point selection enumeration (returns START_POINT if the string doesn't match a pattern)
-      inline ReEntryApproach stringToReEntryApproach(const char* approachPointSelectionString)
+
+      /// @brief create a string from the retrace move direction
+      /// @param[in]   dir   the retrace move direction
+      /// @return a string from the retrace move direction
+      inline const char* retraceMoveDirToString(KinCmdRetraceMoveDir dir)
       {
-        if (!strcmp(approachPointSelectionString, "START_POINT"))
+        switch (dir)
         {
-          return ReEntryApproach::START_POINT;
+          case KinCmdRetraceMoveDir::FORWARD:     return "FORWARD";
+          case KinCmdRetraceMoveDir::BACKWARD:    return "BACKWARD";
         }
-        if (!strcmp(approachPointSelectionString, "INTERRUPT_LENGTH_POINT"))
-        {
-          return ReEntryApproach::INTERRUPT_LENGTH_POINT;
-        }
-        if (!strcmp(approachPointSelectionString, "INTERRUPT_PERCENT_POINT"))
-        {
-          return ReEntryApproach::INTERRUPT_PERCENT_POINT;
-        }
-        if (!strcmp(approachPointSelectionString, "END_POINT"))
-        {
-          return ReEntryApproach::END_POINT;
-        }
-        // default
-        return ReEntryApproach::UNDEF;
+        return "";
       }
+      
+      /// @brief create a string from the retrace step
+      /// @param[in]   step   the retrace step
+      /// @return a string from the retrace step
+      inline const char* retraceStepToString(KinCmdRetraceStep step)
+      {
+        switch (step)
+        {
+          case KinCmdRetraceStep::DEACTIVATE_RETRACE:     return "DEACTIVATE_RETRACE";
+          case KinCmdRetraceStep::DO_REENTRY:             return "DO_REENTRY";
+          case KinCmdRetraceStep::CONTINUE_MAIN:          return "CONTINUE_MAIN";
+        }
+        return "";
+      }
+
+      /// @brief Modes for re-entry command (depending on the context in which the re-entry command is used)
+      enum class ReEntryMode
+      {
+        ASUB = 0,        ///< (DEFAULT) re-entry command is used in the context of an ASUB command
+        RETRACE,         ///< re-entry command is used in the context of retrace mode (re-entry after retrace)
+        PRERUN           ///< re-entry command is used in the context of prerun mode (re-entry after prerun)
+      };
+
+      /// @brief create a string from the re-entry mode
+      /// @param[in]   mode   the re-entry mode
+      /// @return a string from the re-entry mode
+      inline const char* reentryModeToString(ReEntryMode step)
+      {
+        switch (step)
+        {
+          case ReEntryMode::ASUB:     return "ASUB";
+          case ReEntryMode::RETRACE:  return "RETRACE";
+          case ReEntryMode::PRERUN:   return "PRERUN";
+        }
+        return "";
+      }
+
     }
   }
 }

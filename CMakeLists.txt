@@ -12,7 +12,7 @@ endif()
 #
 # Project information
 #
-set(VERSION 57.1.0)
+set(VERSION 60.2.1)
 project(motion_lib_jobs
         VERSION ${VERSION}
         DESCRIPTION "Motion Jobs library"

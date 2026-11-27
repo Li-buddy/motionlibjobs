@@ -275,7 +275,7 @@ std::vector<std::string> SectionManager::toStringVec( bool sortBySequence, bool 
   std::vector<Data> data = toDataVec( sortBySequence, validSeqNr );
   std::vector<std::string> strVec;
 
-  for ( auto &str : data )
+  for ( const auto& str : data )
   {
     strVec.push_back( str.m_name );
   }

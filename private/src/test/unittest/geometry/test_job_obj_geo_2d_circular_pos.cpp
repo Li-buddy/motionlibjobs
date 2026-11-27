@@ -665,7 +665,6 @@ HRESULT TestJobObjGeo2dCircularPos::run2DTestCases()
   return res;
 }
 
-
 HRESULT TestJobObjGeo2dCircularPos::simpleTest()
 {
   log(L"\n\n<u>Simple test for setJobData:</u>");
@@ -749,6 +748,8 @@ HRESULT TestJobObjGeo2dCircularPos::geoPosInterfaceTest()
   LOG_TEST_RESULT(geoPos.setCenterPoint(centerPoint), L"\nExpected success!", job::JobResult::STS_OK);
   log(L"\nSet a new radius...");
   LOG_TEST_RESULT(geoPos.setRadius(radius), L"\nExpected success!", job::JobResult::STS_OK);
+  log(L"\nDelete full circle flag...");
+  geoPos.deleteFullCircle();
 
   log(L"\nCheck consistency counter...");
   consistCnt = geoPos.getConsistencyCounter();

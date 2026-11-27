@@ -98,7 +98,7 @@ namespace motion
         //! @brief data of a single axis
         struct SingleAxisData
         {
-          std::size_t m_index;            //!< index of this axis in the kinematics axes array
+          std::size_t m_index {};         //!< index of this axis in the kinematics axes array
           std::unique_ptr<IIpo> m_ipo;    //!< pointer to the interpolator of this axis
           double m_baseAcc {};            //!< base max. acceleration limit (before using the override factor)
           double m_basePos {};            //!< position in the last preparation

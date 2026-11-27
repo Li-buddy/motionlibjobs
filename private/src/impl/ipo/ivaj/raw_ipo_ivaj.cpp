@@ -53,7 +53,7 @@ using namespace motion::core::job;
 // ---------------------------------------------------------------------------
 
 void RawIpoIVAJ::init(::motion::core::ipo::IZoneManager* zoneMgr, const GeoFunct& geoFunct, const ::motion::core::cmd::KinAxsCfgT& axisConfig, const ::motion::core::cmd::KinAxsCfgT& axisConfigLim,
-                      const cmd::DynamicLimitsT* axisDynFact, ::motion::core::ipo::ZoneLimits& pathLimits, double accRadialLim,
+                      const cmd::DynamicLimitsT* axisDynFact, ::motion::core::ipo::ZoneLimits& pathLimits, double accRadialLim, bool suppressRawIpoACS,
                       double targetDist, double cycleTime, dia::IDia* diagnosis, double velStartMax, double velEndMax,
                       const motion::core::kv_pair::KVPairMapWithMutex* kinParam, IGeometryRead* geoRead)
 {
@@ -70,8 +70,9 @@ void RawIpoIVAJ::init(::motion::core::ipo::IZoneManager* zoneMgr, const GeoFunct
   m_cmdTransLimitVel = velEndMax;
   (void)m_trajHelper.init(targetDist, velStartMax, velEndMax, m_pathLimits.m_velMax, m_pathLimits.m_accMax, m_pathLimits.m_decMax);
 
-  m_pathConstrains->init(geoFunct, axisConfigLim, axisDynFact, m_pathLimits, accRadialLim, &m_trajHelper, geoRead, motion::core::MAIN_DIAG_MOTION_CORE_F2_CMDKIN_RAW_IPO, diagnosis);
-  m_zoneRefinement->init(axisConfigLim);
+  m_pathConstrains->init(geoFunct, axisConfigLim, axisDynFact, m_pathLimits, accRadialLim, suppressRawIpoACS, &m_trajHelper, geoRead, motion::core::MAIN_DIAG_MOTION_CORE_F2_CMDKIN_RAW_IPO, diagnosis);
+  m_zoneRefinement->init(axisConfigLim, suppressRawIpoACS);
+  m_zoneRefinement->initRadialAcc(geoRead ? accRadialLim : 0.0, m_pathLimits.m_velMax);
   m_axisConfig = &axisConfig;
   m_axisConfigLim = &axisConfigLim;
   m_cycleTime = cycleTime;

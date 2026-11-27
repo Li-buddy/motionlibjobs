@@ -106,7 +106,7 @@ namespace motion
         OptMetaInfo getCmdOptMetaInfo() const final;
         JobResult checkParameter(const IContainer* optValues, dia::IDia* diagnosis) const final;
 
-        // IJobObjMCS  
+        // IJobObjMCS
         std::int32_t getPointOfWorkIndex() const final;
         motion::core::joint_trafo::JntTrafoResult getAdditionalJointPoses(const ::motion::core::cmd::KinPose& kinPoseIn, std::unique_ptr<::motion::core::cmd::PoseT[]>& jointsPoses) final;
         JobResult getAllJointTrafoCapabilities(::motion::core::joint_trafo::AllCapabilities& allCapa) const final;
@@ -124,6 +124,12 @@ namespace motion
         /// @param[out] acsPos     calculated ACS position
         /// @return     STATUS_OK, when okay.
         JobResult bwdTrafo(const cmd::KinPose& mcsPos, cmd::KinPose& acsPos);
+
+        /// @brief Job for backward transformation
+        /// @param[in]  mcsPos     MCS Position
+        /// @param[in]  hints      hint values for trafo
+        /// @param[out] acsPos     calculated ACS position
+        JobResult bwdTrafo(const cmd::KinPose& mcsPos, cmd::KinPose& acsPos, const job::TrafoHints& hints);
 
         /// @brief Job for forward transformation
         /// @param[in,out]  context     trafo context
@@ -157,14 +163,14 @@ namespace motion
         bool getPOW(const char* trafoName, joint_trafo::JntTrafoType& pow) const;
 
         /// @brief Job for calculation of orientation from axis values in case of an axes based ori
-        /// 
+        ///
         /// job only exists in case of m_pow == JntTrafoType::ORIENTATION
         /// @param[in,out]  context     trafo context
         /// @return     STATUS_OK, when okay.
         JobResult calcOriFromAxValues(const JobListContext& context);
 
         /// @brief Job for calculation of orientation from axis values in case of an axes based ori
-        /// 
+        ///
         /// job only exists in case of m_pow == JntTrafoType::ORIENTATION
         /// @param[in]  poseWithoutOri     KinPose without orientation part
         /// @param[out] poseWithOri        KinPose including orientation part
@@ -172,21 +178,21 @@ namespace motion
         JobResult calcOriFromAxValues(const cmd::KinPose& mcsPos, cmd::KinPose& acsPos);
 
         /// @brief Job for removing orientation part from KinPose
-        /// 
+        ///
         /// job only exists in case of m_pow == JntTrafoType::ORIENTATION
         /// @param[in,out]  context     trafo context
         /// @return     STATUS_OK, when okay.
         JobResult removeOriFromPose(const JobListContext& context);
 
         /// @brief Job for WCS backward transformation
-        /// 
+        ///
         /// job only exists in case of m_pow == JntTrafoType::BASE
         /// @param[in,out]  context     trafo context
         /// @return     STATUS_OK, when okay.
         JobResult bwdTrafoWCS(const JobListContext& context);
 
         /// @brief Job for WCS forward transformation
-        /// 
+        ///
         /// job only exists in case of m_pow == JntTrafoType::BASE
         /// @param[in,out]  context     trafo context
         /// @return     STATUS_OK, when okay.
@@ -195,6 +201,23 @@ namespace motion
         /// @brief checks if orientation trafo is of type axisOri
         /// @return true  orientation trafo is of type axisOri
         bool isAxisOri();
+
+        /// @brief hints by default incorporate offsets and directions, so adjust for them here before usage
+        /// @param hints to be adjusted
+        /// @return adjusted hints
+        TrafoHints adjustedForOffsets(const TrafoHints& hints);
+
+        /// @brief checks if the given hints imply a jump at the start of the path
+        /// @param[in]  hints              Trafo hints to check
+        /// @param[out] jumpingAxisIndex   index of an axis that jumps (if any)
+        /// @param[out] jumpDistance       distance of the jump (if any)
+        /// @return true if the hints imply a jump or any error occured during the check, false otherwise
+        bool doHintsImplyJump(const TrafoHints& hints, size_t& jumpingAxisIndex, double& jumpDistance) const;
+
+        /// @brief checks if the given hints lead to a different end pose than the end pose without hints
+        /// @param[in]  hints       Trafo hints to check
+        /// @return true if the hints lead to a different end pose than the end pose without hints or any error occured during the check, false otherwise
+        bool hintsInfluenceEndPose(const TrafoHints& hints) const;
 
       private: // types
 
@@ -223,26 +246,28 @@ namespace motion
         joint_trafo::CmdLocalData m_localData {};             ///< local data for the joint transformation
 
         const motion::core::ICmdPtr* m_cmd {};                       ///< (INPUT) cmd in which this job runs.
+        const motion::core::ObjKinCfg* m_kinCfg {};                  ///< (INPUT) pointer to the kinematics configuration
         const motion::core::cmd::CmdTargetKinPose* m_cmdKinPose {};  ///< (INPUT) commanded pose (includes hints for joint trafo)
         const KinStartPos* m_startPosACS{};                          ///< (INPUT) start position of the command in ACS (required for init of the joint transformation)
         const cmd::CmdKinPosition* m_endPosACS {};                   ///< (INPUT) end position of the command in ACS (when start pos is not avaiable - in a non-motion command)
         const IGeometryReadPtr* m_geoIF {};                          ///< (INPUT) read-only geometry interface to determine start and end position of the command
-        const motion::core::OriDir1D* m_oriDir1D {};                 ///< (INPUT) optional direction for 1D orientation movement
+        const motion::core::OriMode1DJD* m_oriMode1D {};             ///< (INPUT) orientation mode for 1D orientation movement
         const motion::core::KinCapabilities* m_capabilities {};      ///< (INPUT) capabilities of the kinematics
         motion::core::ForbidWCSCommandingJD m_forbidWCSCmd {};       ///< (OUTPUT) flag that indicates that commanding in WCS is forbidden, depending on WCS transformation capabilities for POW==BASE
         motion::core::ForbidWCSCommandingJD* m_forbidWCSCmdPtr {};   ///< (INPUT) pointer to flag that indicates that commanding in WCS is forbidden, depending on WCS transformation capabilities for POW!=BASE
 
-        const KinematicsPos* m_poseWithoutOri {};            ///< (INPUT)  kinPose axis orientation (backward transformation in execution joblist)
-        KinematicsPos m_poseWithOri;                         ///< (OUTPUT) kinPose with axis + real orientation (backward transformation in execution joblist)
+        const KinematicsPos* m_poseWithoutOri {};             ///< (INPUT)  kinPose axis orientation (backward transformation in execution joblist)
+        KinematicsPos m_poseWithOri;                          ///< (OUTPUT) kinPose with axis + real orientation (backward transformation in execution joblist)
 
-        bool m_gotJointsPositionErr {false};     ///< variable to prevent multiple error messages during reading of the joints positions
+        bool m_gotJointsPositionErr {false};                  ///< variable to prevent multiple error messages during reading of the joints positions
 
-        bool m_validHints {};            // indicates that hints should be used
-        double m_hintValue {};           // axis hints for backward transformation
-        std::uint16_t m_oriAxIdx {};          // idx of orientation axis
-        cmd::AxisInfo m_hintMeanings[MAX_AXES_PER_KIN] {}; // meanings for hints
+        cmd::AxisInfo m_axisInfo[MAX_AXES_PER_KIN] {};                      ///< original axis meanings
+        TrafoHints m_bwdTrafoHints {};                                      ///< the hints to be used for the bwd trafo if no hints are explicitly passed through the context (preset hints); adjusted for axis offsets and directions
+        cmd::AxisInfo m_bwdTrafoHintMeanings[MAX_AXES_PER_KIN] {};          ///< cached axis meanings for the preset hints
+        std::uint32_t m_bwdTrafoHintIndices[MAX_AXES_PER_KIN] {};           ///< axes to update when using the preset hints
+        std::uint32_t m_bwdTrafoHintCount {0};                              ///< number of entries in m_bwdTrafoHintIndices
 
-        UsageMode m_usageMode {};        // usage mode of the joint transformation
+        UsageMode m_usageMode {};                             ///< usage mode of the joint transformation
       };
     }
   }

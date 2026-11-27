@@ -76,6 +76,16 @@ private: // methods
   //! @return  S_OK, when tests were successful
   HRESULT usageTest();
 
+  //! @brief   test of the look ahead of getNextZone() over the command borders
+  //!          (evaluation of the command flags MOVEMENT, SUSPENDED and ZERO_WAY)
+  //! @return  S_OK, when tests were successful
+  HRESULT lookAheadTest();
+
+  //! @brief   test of the look back of getPrevZone() over the command borders
+  //!          (symmetric to getNextZone(): suspended and zero way commands are skipped)
+  //! @return  S_OK, when tests were successful
+  HRESULT lookBackTest();
+
   //! @brief   fail function tests
   //! @return  S_OK, when tests were successful
   HRESULT doFailTest();

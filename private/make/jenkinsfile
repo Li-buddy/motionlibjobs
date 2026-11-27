@@ -2,6 +2,7 @@
 println "GIT_BRANCH: ${env.BUILDINFO_GIT_BRANCH}"
 println "GIT_COMMIT: ${env.GIT_COMMIT}"
 println "BUILD_ID: ${env.BUILD_ID}"
+println "RUN_LINUX_EXTENSIVE_TESTS: ${env.RUN_LINUX_EXTENSIVE_TESTS}"
 
 // needed for @Field scope annotation
 import groovy.transform.Field
@@ -62,6 +63,10 @@ stage ('Prepare')
       println "- gitCommit = '${buildParam.commitId}'"
       println "- Try to get commit ID ----------------------------------------------------"
       currentBuild.displayName = "#${BUILD_NUMBER} - $buildParam.branch - pre"
+    }
+
+    if ("${env.RUN_LINUX_EXTENSIVE_TESTS}".toBoolean()) {
+      currentBuild.displayName = "${currentBuild.displayName} - extensive tests"
     }
   }
 }
@@ -508,7 +513,7 @@ def deploy()
       :copyit
       echo Copying artefact to build results
       attrib private\\generated\\${buildConfig.assembly}*.zip +R
-      xcopy private\\generated\\${buildConfig.assembly}*.zip \\\\lo-edepartment\\MSC\$\\BuildResults\\${buildConfig.assembly}\\ /Y /K
+      xcopy private\\generated\\${buildConfig.assembly}*.zip \\\\lo01fs01.de.bosch.com\\msc_bd\$\\BuildResults\\${buildConfig.assembly}\\ /Y /K
 
       :end
       """,
@@ -528,11 +533,17 @@ def runCoverage()
       LINUX_FLAVOR=`./linux_flavor.sh`
       chmod +x coverage.sh
       mkdir ../log
+
+      EXTENSIVE_ARG=""
+      if [ "${RUN_LINUX_EXTENSIVE_TESTS}" = "true" ] || [ "${RUN_LINUX_EXTENSIVE_TESTS}" = "1" ]; then
+        EXTENSIVE_ARG="-extensive"
+      fi
+
       if [ "${ACTIVATE_HTML_PLOTS}" = "true" ] || [ "${ACTIVATE_HTML_PLOTS}" = "1" ] ; then
         export MOTION_LIB_TEST_WEB_PLOTS=true
-        ./coverage.sh -t $LINUX_FLAVOR-gcc-x64 -x motion_lib_jobs_test_gcov -b "${BUILDINFO_GIT_BRANCH}" -c "${COMMIT_ID}" -- -group "${TEST_GROUP_JNK}" -prefix linux -junitxml ../../../../log/junitlinux.xml -htmlpath ../../../../log/testResults.html
+        ./coverage.sh -t $LINUX_FLAVOR-gcc-x64 -x motion_lib_jobs_test_gcov -b "${BUILDINFO_GIT_BRANCH}" -c "${COMMIT_ID}" -- -group "${TEST_GROUP_JNK}" $EXTENSIVE_ARG -prefix linux -junitxml ../../../../log/junitlinux.xml -htmlpath ../../../../log/testResults.html
       else
-        ./coverage.sh -t $LINUX_FLAVOR-gcc-x64 -x motion_lib_jobs_test_gcov -b "${BUILDINFO_GIT_BRANCH}" -c "${COMMIT_ID}" -- -group "${TEST_GROUP_JNK}" -prefix linux -junitxml ../../../../log/junitlinux.xml -nopictures
+        ./coverage.sh -t $LINUX_FLAVOR-gcc-x64 -x motion_lib_jobs_test_gcov -b "${BUILDINFO_GIT_BRANCH}" -c "${COMMIT_ID}" -- -group "${TEST_GROUP_JNK}" $EXTENSIVE_ARG -prefix linux -junitxml ../../../../log/junitlinux.xml -nopictures
       fi
         if [ $? != 0 ] ; then
           exit 1

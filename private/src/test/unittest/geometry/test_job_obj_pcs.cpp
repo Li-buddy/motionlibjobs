@@ -57,7 +57,7 @@ HRESULT TestJobObjPCS::testRegisterFails( bool isToolCorr )
 
     log(L"\nTry run addJobsToJoblist() for joblist type geometry ...");
     LOG_TEST_RESULT(pcs.addJobsToJoblist(&joblist, job::JobListTypes::JOB_JOBLISTTYPE_GEOMETRY), L"joblist should be added to geometry section.", job::JobResult::STS_OK);
-    
+
     log(L"\nTry run addJobsToJoblist() for joblist type backward transformation ...");
     LOG_TEST_RESULT(pcs.addJobsToJoblist(&joblist, job::JobListTypes::JOB_JOBLISTTYPE_BWDTRAFO), L"joblist should be added to backward trafo section.", job::JobResult::STS_OK);
 
@@ -211,7 +211,8 @@ HRESULT TestJobObjPCS::doFwdBwdTrafoTest()
   cmd::KinPose kinPosePCSExp = {{{cmd::KINPOSE_VALUE_UNUSED, 33, -22}, {1 / sqrt(2), -1 / sqrt(2), 0, 0}}, {0,0,0,0,0,0,0,0,-2}}; // expected output pose
   KinematicsPos input(kinPoseMCS);
   KinematicsPos work(kinPoseMCS);
-  AddDataForTrafoJobListJD addData(USE_ACTIVE_CAPABILITY); // use given active capability
+  job::AdditionalDataForTrafoJobList addDataForTrafoJoblist {USE_ACTIVE_CAPABILITY};
+  AddDataForTrafoJobListJD addData(addDataForTrafoJoblist); // use given active capability
   job::JobListContext context;
   context.m_input = &input;
   context.m_work = &work;

@@ -131,6 +131,10 @@ private: // methods
   /// @return  S_OK, when the test was successful
   HRESULT testPrepareReEntry();
 
+  /// @brief Test prepareTargetPos behavior for different background thread states.
+  /// @return S_OK, when the test was successful
+  HRESULT testPrepareTargetPosThreadStates();
+
   /// @brief Test the take over limits method.
   /// @return  S_OK, when the test was successful
   HRESULT testTakeOverLimits();
@@ -148,6 +152,7 @@ private: // data
   motion::core::ICmdPtr m_cmdPtr {&m_cmd};                            ///< (OUTPUT) JobData for the command
   motion::core::cmd::kin::KinCmdReentryData m_cmdData;                ///< (OUTPUT) JobData of the re-entry command
   motion::core::ObjKinData m_kinData;                                 ///< (OUTPUT) kinematics data
+  motion::core::ObjKinCfg m_kinCfg;                                   ///< (OUTPUT) kinematics configuration
   motion::core::IGeometryReadWritePtr m_iGeoIfPtr;                    ///< (OUTPUT) geometry interface pointer
   motion::core::cmd::DynamicLimits m_cmdDynamicLimits;                ///< (OUTPUT) dynamic limits
 };

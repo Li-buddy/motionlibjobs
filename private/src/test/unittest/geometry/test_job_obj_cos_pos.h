@@ -146,8 +146,8 @@ private: // types
     const double m_pcsCompareData[ 3 ]{}; //!< expected pcs data
     const motion::core::cmd::CoordSys m_coordSys{}; //!< interpolation coordinate system
     const motion::core::cmd::OriCap  m_oriCap {}; //!< orientation capabilities of the command
-    const bool   m_blendingActive;        //!< true : blending job active
-    const std::uint32_t m_poseTestData;        //!< 0 old, 1..n trafo data set, without Posedata
+    const bool   m_blendingActive {false};        //!< true : blending job active
+    const std::uint32_t m_poseTestData {0};        //!< 0 old, 1..n trafo data set, without Posedata
   };
 
 

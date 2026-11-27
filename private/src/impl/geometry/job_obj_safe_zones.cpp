@@ -414,12 +414,12 @@ JobResult JobObjSafeZones::checkInclWorkAreas(const std::vector<safe_zones::Line
         return JobResult::STS_CHECK_FAILED;
       }
 
-      double startPosSI[DIAG_POS_SIZE] {
+      const double startPosSI[DIAG_POS_SIZE] {
         (line.m_end[0] - line.m_start[0])* uncov.m_min + line.m_start[0],
         (line.m_end[1] - line.m_start[1])* uncov.m_min + line.m_start[1],
         (line.m_end[2] - line.m_start[2])* uncov.m_min + line.m_start[2],
       };
-      double endPosSI[DIAG_POS_SIZE] {
+      const double endPosSI[DIAG_POS_SIZE] {
         (line.m_end[0] - line.m_start[0]) * uncov.m_max + line.m_start[0],
         (line.m_end[1] - line.m_start[1]) * uncov.m_max + line.m_start[1],
         (line.m_end[2] - line.m_start[2]) * uncov.m_max + line.m_start[2],

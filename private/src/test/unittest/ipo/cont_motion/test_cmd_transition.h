@@ -5,7 +5,9 @@
 // ---------------------------------------------------------------------------
 #include "xTST_Test.h"
 
+#include <memory>
 #include <set>
+#include <vector>
 
 #include "ipo/cont_motion/cmd_transition.h"
 #include "motion/jobs/interface/i_job_obj_cont_motion.h"
@@ -58,6 +60,15 @@ public:
 
 private: // types
 
+  /// @brief description of a command, that the look ahead delivers before the real next moving command
+  struct SkipCmdData
+  {
+    bool m_suspended {false};   ///< command is suspended
+    bool m_zeroWay {false};     ///< command has zero way
+    bool m_movement {true};     ///< command contains a movement
+    bool m_isKinCmd {true};     ///< command is a kinematic command
+  };
+
   /// @brief structure of test case data
   struct TestCase
   {
@@ -75,6 +86,8 @@ private: // types
     double m_expEndVel {0.0};                     ///< expected end transition velocity
     double m_expStartVel {0.0};                   ///< expected start transition velocity of the next command
     bool m_suppressRawIpo {false};                ///< suppress raw ipo flag 
+    std::vector<SkipCmdData> m_skipCmds {};       ///< commands, that the look ahead delivers before the real next command
+    bool m_newestCmdNull {false};                 ///< getNewestCmd() of the look ahead always returns nullptr
   };
 
   // forward declaration
@@ -127,6 +140,8 @@ private: // types
     TestEnv& m_testEnv;                        ///< the data of the test environment
     const TestCase& m_testCase;                ///< the data of the test case
     bool m_didLookAhead {false};               ///< we want to see one successful look ahead
+    std::size_t m_cmdIdx {0};                  ///< index of the next command to deliver (first the skipped ones, then the next command)
+    ::motion::core::cmd::ICmd* m_newestCmd {}; ///< the command, that was delivered with the last call of requireAndGetNextData()
   };
 
   /// @brief small class for objects
@@ -181,11 +196,18 @@ private: // types
     motion::core::job::IJobObject *getJobObject( motion::core::IAmCreatable::IDType /*jobObjectId*/) const override { return m_testCase.m_haveJobObj ? &m_testEnv.m_nextJobObj : nullptr; }
     motion::core::job::JobResult runGeometryJobList(double length) final;
 
+    motion::core::cmd::kin::IKinCmd *toIKinCmd() override { return m_isKinCmd ? test::MockCmdKin::toIKinCmd() : nullptr; }
+    const motion::core::cmd::kin::IKinCmd *toIKinCmd() const override { return m_isKinCmd ? test::MockCmdKin::toIKinCmd() : nullptr; }
+
+    /// @brief  let the command look like a non kinematic command
+    void setIsKinCmd(bool isKinCmd) { m_isKinCmd = isKinCmd; }
+
   private:
     TestEnv& m_testEnv;                         ///< the data of the test environment
     const TestCase& m_testCase;                 ///< the data of the test case
     ::motion::core::cmd::KinPose& m_geoPosDest; ///< destination of running the geometry job list
     motion::core::job::GeoFunct m_geoFct {};    ///< geometry function
+    bool m_isKinCmd {true};                     ///< is this command a kinematic command?
   };
 
   /// @brief   class TestMockPathGeometry with overload method for setGeoPathLength and getGeoPathLength
@@ -236,6 +258,10 @@ private: // types
     /// @param[in]  totalWay   total way of the command
     /// @param[in]  geoFct     geometry function of the command
     explicit TestDataCmd(TestEnv& testEnv, const TestCase& testCase, double totalWay, GeoFunctTest geoFct);
+
+    /// @brief set the command flags of the command (like the GeometryHandler does it in the real system)
+    /// @param[in]  skipData   description of the command flags to set
+    void setCmdFlags(const SkipCmdData& skipData);
   };
 
   /// @brief structure of the test envorinment
@@ -243,6 +269,7 @@ private: // types
   {
     TestDataCmd m_myCmd;                    ///< the own command
     TestDataCmd m_nextCmd;                  ///< the following command
+    std::vector<std::unique_ptr<TestDataCmd>> m_skipCmds;  ///< commands between the own and the next command, that have to be skipped
     TestObj m_testObj;                      ///< the motion object mockup
     motion::core::IObjPtr m_objPtr;         ///< JobData for the motion object
     motion::core::job::CmdTransition m_cmdTrans;          ///< the tested class
@@ -252,7 +279,7 @@ private: // types
     motion::core::KinAxsCfg m_axsCfg {{&m_axsCfg1, &m_axsCfg2}};       ///< axis configuration
     double m_nextVelStart {START_VEL_INIT}; ///< start velocity of the next command
     TestJobObject m_nextJobObj;             ///< job object of the next command
-    motion::core::SuppressRawIpoJD m_suppressRawIpoJD;  ///< suppress raw ipo flag 
+    motion::core::SuppressRawIpoAxisPartJD m_suppressRawIpoJD;  ///< suppress raw ipo flag 
 
     /// @brief constructor
     /// @param[in]  test       pointer to the test

@@ -107,6 +107,7 @@ HRESULT TestPathConstraints::doTest()
   }
 
   res |= testAccRadialLimit();
+  res |= testSuppressRawIpoACS();
 
   if (getTestController().getSeverity() == K_TST_TEST_EXTENSIVE)
   {
@@ -126,7 +127,7 @@ HRESULT TestPathConstraints::runSingleTestCase(const TestPathConstraints::TestDa
   PathConstrains pathConst;
   test::MockDia dia;
   auto tempZoneLimits = test.m_pathLimitsCmd;
-  auto calcRes = pathConst.init(test.m_geoFunct, test.m_axisConfig, nullptr, tempZoneLimits, test.m_accRadialLim, &m_trajHelper, &m_geoRead, 123, &dia);
+  auto calcRes = pathConst.init(test.m_geoFunct, test.m_axisConfig, nullptr, tempZoneLimits, test.m_accRadialLim, false, &m_trajHelper, &m_geoRead, 123, &dia);
   LOG_TEST_RESULT(calcRes, L"\nUnexpected result for initialize!", test.m_expResInit);
 
   HRESULT res = S_OK;
@@ -288,7 +289,7 @@ HRESULT TestPathConstraints::plotPathConstrains(const motion::core::job::GeoFunc
   RETURN_TEST_RESULT_S(th.init(totalWay, 0.0, 0.0, pathLimits.m_velMax, pathLimits.m_accMax, pathLimits.m_decMax), L"\nCan't init trajectory helper!", true);
   PathConstrains pc;
   test::MockDia dia;
-  pc.init(geoFunc, kinAxsCfg, nullptr, pathLimits, 0.0, &th, nullptr, 123, &dia);
+  pc.init(geoFunc, kinAxsCfg, nullptr, pathLimits, 0.0, false, &th, nullptr, 123, &dia);
 
   std::vector<double> vel;
   std::vector<double> acc;
@@ -454,7 +455,7 @@ HRESULT TestPathConstraints::testAccRadialLimit()
   m_geoRead.setMockCurvature(CURVATURE);
   m_trajHelper.init(targetIpoWay, VEL_CMD, VEL_CMD, VEL_CMD, pathLimits.m_accMax, pathLimits.m_decMax);
   PathConstrains pathConstCurved;
-  RETURN_TEST_RESULT_S(pathConstCurved.init(line(10.0, 10.0), axisConfig, nullptr, pathLimits, ACC_RADIAL_LIM, &m_trajHelper, &m_geoRead, 123, &dia), L"\nCan't init path constrains!", true);
+  RETURN_TEST_RESULT_S(pathConstCurved.init(line(10.0, 10.0), axisConfig, nullptr, pathLimits, ACC_RADIAL_LIM, false, &m_trajHelper, &m_geoRead, 123, &dia), L"\nCan't init path constrains!", true);
   SinglePointData pointDataCurved{};
   RETURN_TEST_RESULT_S(pathConstCurved.calculate(0.0, pointDataCurved), L"\nCan't calculate data!", true);
   LOG_TEST_RESULT_FLT(pointDataCurved.m_pathConstrains.m_velMax, L"\nPath velocity must be limited by the radial acceleration!", expVelRad, ::motion::core::math::DBL_EQL_EPS);
@@ -463,10 +464,58 @@ HRESULT TestPathConstraints::testAccRadialLimit()
   m_geoRead.setMockCurvature(0.0);
   m_trajHelper.init(targetIpoWay, VEL_CMD, VEL_CMD, VEL_CMD, pathLimits.m_accMax, pathLimits.m_decMax);
   PathConstrains pathConstStraight;
-  RETURN_TEST_RESULT_S(pathConstStraight.init(line(10.0, 10.0), axisConfig, nullptr, pathLimits, ACC_RADIAL_LIM, &m_trajHelper, &m_geoRead, 123, &dia), L"\nCan't init path constrains!", true);
+  RETURN_TEST_RESULT_S(pathConstStraight.init(line(10.0, 10.0), axisConfig, nullptr, pathLimits, ACC_RADIAL_LIM, false, &m_trajHelper, &m_geoRead, 123, &dia), L"\nCan't init path constrains!", true);
   SinglePointData pointDataStraight{};
   RETURN_TEST_RESULT_S(pathConstStraight.calculate(0.0, pointDataStraight), L"\nCan't calculate data!", true);
   LOG_TEST_RESULT_FLT(pointDataStraight.m_pathConstrains.m_velMax, L"\nPath velocity must not be limited on a straight path!", VEL_CMD, ::motion::core::math::DBL_EQL_EPS);
+
+  return S_OK;
+}
+
+HRESULT TestPathConstraints::testSuppressRawIpoACS()
+{
+  log(L"\n\n<BLUE><b>Running test to check the path constrains with a suppressed axis (ACS) part.</b></BLUE>");
+
+  constexpr double ACC_RADIAL_LIM = 0.25;   // radial acceleration limit
+  constexpr double CURVATURE = 1.0;         // norm of the second derivative -> circle with radius 1.0
+  const double expVelRad = std::sqrt(ACC_RADIAL_LIM / CURVATURE);   // = 0.5
+
+  // the axis limits are very restrictive; they must not have any influence when the ACS part is suppressed
+  test::MockAxsCfg axs1Cfg;
+  axs1Cfg.setLim({-2, 2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1});
+  test::MockAxsCfg axs2Cfg;
+  axs2Cfg.setLim({-2, 2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1});
+  ::motion::core::cmd::KinAxsCfgT axisConfig {&axs1Cfg, &axs2Cfg};
+  test::MockDia dia;
+
+  ::motion::core::ipo::ZoneLimits pathLimits {1.0, 5.0, 6.0, 42.0, 53.0};
+  const double targetIpoWay = 2.0 * ::motion::core::math::PI;   // full circle
+
+  log(L"\nCheck the path constrains without a radial acceleration limit (must be the commanded path limits)...");
+  m_geoRead.setMockCurvature(CURVATURE);
+  m_trajHelper.init(targetIpoWay, pathLimits.m_velMax, pathLimits.m_velMax, pathLimits.m_velMax, pathLimits.m_accMax, pathLimits.m_decMax);
+  PathConstrains pathConstNoAccRad;
+  RETURN_TEST_RESULT_S(pathConstNoAccRad.init(line(10.0, 10.0), axisConfig, nullptr, pathLimits, 0.0, true, &m_trajHelper, &m_geoRead, 123, &dia), L"\nCan't init path constrains!", true);
+  SinglePointData pointDataNoAccRad{};
+  RETURN_TEST_RESULT_S(pathConstNoAccRad.calculate(0.0, pointDataNoAccRad), L"\nCan't calculate data!", true);
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_velMax, L"\nPath velocity must not be limited by the axis limits!", pathLimits.m_velMax, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_accMax, L"\nPath acceleration must not be limited by the axis limits!", pathLimits.m_accMax, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_decMax, L"\nPath deceleration must not be limited by the axis limits!", pathLimits.m_decMax, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_jrkAccMax, L"\nPath jerk(acc) must not be limited by the axis limits!", pathLimits.m_jrkAccMax, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_jrkDecMax, L"\nPath jerk(dec) must not be limited by the axis limits!", pathLimits.m_jrkDecMax, ::motion::core::math::DBL_EQL_EPS);
+  // without an axis relation the additional limits must be derived from the path limits
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_addLimits.m_decMaxAxsCfg, L"\nAdditional dec limit must be derived from the path limits!", pathLimits.m_decMax, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(pointDataNoAccRad.m_pathConstrains.m_addLimits.m_jrkDecMaxAxsCfg, L"\nAdditional jerk(dec) limit must be derived from the path limits!", pathLimits.m_jrkDecMax, ::motion::core::math::DBL_EQL_EPS);
+
+  log(L"\nCheck the path velocity with an active radial acceleration limit...");
+  m_geoRead.setMockCurvature(CURVATURE);
+  m_trajHelper.init(targetIpoWay, pathLimits.m_velMax, pathLimits.m_velMax, pathLimits.m_velMax, pathLimits.m_accMax, pathLimits.m_decMax);
+  PathConstrains pathConstAccRad;
+  RETURN_TEST_RESULT_S(pathConstAccRad.init(line(10.0, 10.0), axisConfig, nullptr, pathLimits, ACC_RADIAL_LIM, true, &m_trajHelper, &m_geoRead, 123, &dia), L"\nCan't init path constrains!", true);
+  SinglePointData pointDataAccRad{};
+  RETURN_TEST_RESULT_S(pathConstAccRad.calculate(0.0, pointDataAccRad), L"\nCan't calculate data!", true);
+  LOG_TEST_RESULT_FLT(pointDataAccRad.m_pathConstrains.m_velMax, L"\nPath velocity must be limited by the radial acceleration!", expVelRad, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(pointDataAccRad.m_pathConstrains.m_accMax, L"\nPath acceleration must not be limited by the axis limits!", pathLimits.m_accMax, ::motion::core::math::DBL_EQL_EPS);
 
   return S_OK;
 }

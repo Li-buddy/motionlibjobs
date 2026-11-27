@@ -52,7 +52,7 @@ using namespace motion::core::job;
 // ---------------------------------------------------------------------------
 
 bool PathConstrains::init(const GeoFunct& geoFunct, const::motion::core::cmd::KinAxsCfgT& axisConfig, const cmd::DynamicLimitsT* axisDynFact, ::motion::core::ipo::ZoneLimits& pathLimits,
-                          double accRadialLim, ITrajectoryHelper* trjHelper, IGeometryRead* geoRead, std::uint32_t mainDiag, dia::IDia* diagnosis)
+                          double accRadialLim, bool suppressRawIpoACS, ITrajectoryHelper* trjHelper, IGeometryRead* geoRead, std::uint32_t mainDiag, dia::IDia* diagnosis)
 {
   m_pathLimits = &pathLimits;
   m_trjHelper = trjHelper;
@@ -64,6 +64,7 @@ bool PathConstrains::init(const GeoFunct& geoFunct, const::motion::core::cmd::Ki
   m_jrkAccFactor = (axisDynFact && axisDynFact->m_jrkAcc > 0) ? axisDynFact->m_jrkAcc : 1.0;
   m_jrkDecFactor = (axisDynFact && axisDynFact->m_jrkDec > 0) ? axisDynFact->m_jrkDec : 1.0;
   m_accRadialLim = accRadialLim;
+  m_suppressRawIpoACS = suppressRawIpoACS;
 
   return init(geoFunct, axisConfig, trjHelper->getTotalWay(), mainDiag, diagnosis);
 }
@@ -112,20 +113,39 @@ bool PathConstrains::calculate(double way, SinglePointData& data)
   // auxiliary variable: maximum possible achievable velocity in the command
   data.m_maxVel = m_trjHelper->getVel(way);
 
-  // Calculate the axes derivatives of all axes necessary for the geometry.
-  if (!calcAllAxesPositionsAndDerivatives(way, data.m_axisGeoData))
+  // initialize the path constrains with the commanded path limits (will be reduced later)
+  data.m_pathConstrains.m_velMax = m_pathLimits->m_velMax;
+  data.m_pathConstrains.m_accMax = m_pathLimits->m_accMax;
+  data.m_pathConstrains.m_decMax = m_pathLimits->m_decMax;
+  data.m_pathConstrains.m_jrkAccMax = m_pathLimits->m_jrkAccMax;
+  data.m_pathConstrains.m_jrkDecMax = m_pathLimits->m_jrkDecMax;
+  // when the axis related part is suppressed, we have no relation between the axes and the kinematics;
+  // in this case the additional limits are derived from the path limits (instead of the axis configuration)
+  data.m_pathConstrains.m_addLimits.m_decMaxAxsCfg = m_suppressRawIpoACS ? m_pathLimits->m_decMax : ipo::STD_MAX_PATH_ACCELERATION_VAL;
+  data.m_pathConstrains.m_addLimits.m_jrkDecMaxAxsCfg = m_suppressRawIpoACS ? m_pathLimits->m_jrkDecMax : ipo::STD_MAX_JERK_VAL;
+
+  // Calculate velMax out of radial acceleration limit
+  double velMaxAccRadial = getVelMaxFromAccRadial(way, data.m_pathGeoData);
+  data.m_pathConstrains.m_velMax = std::min(data.m_pathConstrains.m_velMax, velMaxAccRadial);
+
+
+  if (!m_suppressRawIpoACS)
   {
-    return false;
+    // Calculate the axes derivatives of all axes necessary for the geometry.
+    if (!calcAllAxesPositionsAndDerivatives(way, data.m_axisGeoData))
+    {
+      return false;
+    }
+
+    // Calculate the velocity path constraint
+    calcVelPathConstraints(data);
+
+    // Calculate the acceleration and deceleration path constraint
+    calcAccPathConstraints(data);
+
+    // Calculate the jerk(acc) and jerk(dec) path constraint
+    calcJrkPathConstraints(data);
   }
-
-  // Calculate the velocity path constraint
-  calcVelPathConstraints(data, way);
-
-  // Calculate the acceleration and deceleration path constraint
-  calcAccPathConstraints(data);
-
-  // Calculate the jerk(acc) and jerk(dec) path constraint
-  calcJrkPathConstraints(data);
 
   return true;
 }
@@ -168,9 +188,9 @@ bool PathConstrains::calcAllAxesPositionsAndDerivatives(double way, AxsGeoData& 
   return true;
 }
 
-void PathConstrains::calcVelPathConstraints(SinglePointData& data, double way)
+void PathConstrains::calcVelPathConstraints(SinglePointData& data)
 {
-  double velMax = m_pathLimits->m_velMax;
+  double velMax = data.m_pathConstrains.m_velMax;
 
   /* --------------------------------------------
     Calculate velMax out of max axis velocity
@@ -223,20 +243,14 @@ void PathConstrains::calcVelPathConstraints(SinglePointData& data, double way)
   velMaxAxsJrk = cbrt(velMaxAxsJrk);
   velMax = std::min(velMax, velMaxAxsJrk);
 
-  // ----------------------------------------------------------
-  // Calculate velMax out of radial acceleration limit
-  // ----------------------------------------------------------
-  double velMaxAccRadial = getVelMaxFromAccRadial(way);
-  velMax = std::min(velMax, velMaxAccRadial);
-
   data.m_pathConstrains.m_velMax = velMax;
 }
 
 
 void PathConstrains::calcAccPathConstraints(SinglePointData& data)
 {
-  double accMax = m_pathLimits->m_accMax;
-  double decMax = m_pathLimits->m_decMax;
+  double accMax = data.m_pathConstrains.m_accMax;
+  double decMax = data.m_pathConstrains.m_decMax;
 
   /* --------------------------------------------
     Calculate accMax and decMax out of max axis acceleration and deceleration
@@ -261,8 +275,8 @@ void PathConstrains::calcAccPathConstraints(SinglePointData& data)
 
 void PathConstrains::calcJrkPathConstraints(SinglePointData& data)
 {
-  double jrkAccMax = m_pathLimits->m_jrkAccMax;
-  double jrkDecMax = m_pathLimits->m_jrkDecMax;
+  double jrkAccMax = data.m_pathConstrains.m_jrkAccMax;
+  double jrkDecMax = data.m_pathConstrains.m_jrkDecMax;
 
   /* --------------------------------------------
     Calculate accMax and decMax out of max axis acceleration and deceleration
@@ -293,19 +307,28 @@ void PathConstrains::calcJrkPathConstraints(SinglePointData& data)
   data.m_pathConstrains.m_addLimits.m_jrkDecMaxAxsCfg = jrkDecMaxAxsJrkDec;
 }
 
-double PathConstrains::getVelMaxFromAccRadial(double wayIpo)
+double PathConstrains::getVelMaxFromAccRadial(double wayIpo, PathGeoData& pathGeoData)
 {
+  pathGeoData.m_valid = false;
   if (m_accRadialLim < ipo::STD_IPO_EPS_ACC || !m_geoRead)
   {
     return ipo::STD_MAX_PATH_VELOCITY_VAL;
   }
+  cmd::KinPose kinPoseD1 {};
   cmd::KinPose kinPoseD2 {};
+  m_geoRead->getGeoDerivFromIpoParam(wayIpo, kinPoseD1, math::DerivOrder::DER_1);
   m_geoRead->getGeoDerivFromIpoParam(wayIpo, kinPoseD2, math::DerivOrder::DER_2);
 
   // ddX_Rad = X''(s) * v^2; ddY_Rad = Y''(s) * v^2; ddZ_Rad = Z''(s) * v^2
   // a_Radial = sqrt(ddX_Rad^2 + ddY_Rad^2 + ddZ_Rad^2)
   // v_max^2 = a_RadLim / sqrt(X''(s)^2 + Y''(s)^2 + Z''(s)^2)
   const double posD2Norm = kinPoseD2.m_pose.m_pos.norm();
+
+  // store tangent and curvature for the zone refinement (arc length parametrization: curvature = |P''(s)|)
+  pathGeoData.m_tangent = kinPoseD1.m_pose.m_pos;
+  pathGeoData.m_curvature = posD2Norm;
+  pathGeoData.m_valid = true;
+
   if (posD2Norm <= std::numeric_limits<double>::epsilon())
   {
     // straight path segment -> no radial acceleration -> no limitation

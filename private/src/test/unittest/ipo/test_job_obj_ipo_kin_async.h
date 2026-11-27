@@ -104,17 +104,17 @@ private: // types
   /// @brief hold the data of a single test case
   struct TestCases
   {
-    const wchar_t *m_name;                                    ///< Name of the test case
-    double m_startPos[3];                                     ///< start position of the command
-    double m_targPos[3];                                      ///< target position of the command
+    const wchar_t *m_name {};                                 ///< Name of the test case
+    double m_startPos[3] {};                                  ///< start position of the command
+    double m_targPos[3] {};                                   ///< target position of the command
     motion::core::cmd::kin::CmdTargetCOS m_cmdTargetCOS {};   ///< commanded target coordinate system
     bool m_relative {false};                                  ///< is relative target position
     double m_startVel {};                                     ///< path start velocity (-1 means "don't set any")
     std::vector<OvrChange> m_ovrChange;                       ///< override changes
     DriveSLSData m_driveSLSData;                              ///< special data for drive SLS functionality
-    motion::core::job::JobResult m_prepRes;                   ///< result of prepare()
-    motion::core::job::JobResult m_execRes;                   ///< result of execute()
-    bool m_doPlot;                                            ///< plot data
+    motion::core::job::JobResult m_prepRes {};                ///< result of prepare()
+    motion::core::job::JobResult m_execRes {};                ///< result of execute()
+    bool m_doPlot {};                                         ///< plot data
   };
 
   /// @brief mockup for the command

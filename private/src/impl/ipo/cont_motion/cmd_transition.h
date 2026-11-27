@@ -121,6 +121,11 @@ namespace motion
         /// @return  STS_OK on success; error on error (special ERR_TRAFO_UNREACHABLE, when position is not reachable)
         static JobResult calcAxesPos(double way, double totalWay, motion::core::cmd::kin::IKinCmd* cmd, ::motion::core::cmd::KinPose& kinPos, std::optional<motion::core::cmd::PoseT>& poseMCS);
 
+        /// @brief No continuous motion to the following command is possible (e.g. stop before command, error case),
+        ///        so the velocity has to be zero at the end of the own command.
+        /// @return always STS_OK (this is a regular case, not an error)
+        JobResult setStopAtCmdEnd();
+
       private: // types
 
 
@@ -134,7 +139,7 @@ namespace motion
         const StopAtCmdEnd* m_stopAtCmdEnd {};            ///< (INPUT) stop at the end of the command?
         CmdTransitionLimit m_cmdTransLim;                 ///< (OUTPUT) command transition limits
         dia::IDia* m_diagnosis {};                        ///< (INPUT) pointer to diagnosis interface
-        const SuppressRawIpoJD* m_suppressRawIpo {};      ///< (INPUT) Flag to suppress the rawIpo, then we need a special handling for the transition velocity
+        const SuppressRawIpoAxisPartJD* m_suppressRawIpo {};      ///< (INPUT) Flag to suppress the rawIpo, then we need a special handling for the transition velocity
 
         PathConstrains m_pathConstrains;                  ///< path constrains sub class
 

@@ -343,6 +343,14 @@ JobResult JobObjGeo3dCircularPos::setGeoPosEnd(const cmd::PositionT& newPos)
   return JobResult::STS_OK;
 }
 
+JobResult JobObjGeo3dCircularPos::setGeoPosIntermediate(const cmd::PositionT& newIntermediatePos)
+{
+  m_consistencyCounter++;
+  m_dirtyFlag = true;
+  m_imdPoint3D = newIntermediatePos;
+  return JobResult::STS_OK;
+}
+
 
 void JobObjGeo3dCircularPos::setPosCapInfo(const cmd::PosCap posCap)
 {
@@ -354,7 +362,7 @@ void JobObjGeo3dCircularPos::setDirty()
   m_dirtyFlag = true;
 }
 
-JobResult JobObjGeo3dCircularPos::getRotationDir(cmd::RotationDirection& rotDir)
+JobResult JobObjGeo3dCircularPos::getRotationDir(cmd::RotationDirection& rotDir) 
 {
   JobResult jobRes = checkValidGeoData();
   if (jobStatusFailed(jobRes))
@@ -437,6 +445,11 @@ void JobObjGeo3dCircularPos::deleteFullCircle()
 {
 }
 
+JobResult JobObjGeo3dCircularPos::setRotationDirection(const motion::core::cmd::RotationDirection& /*rotationDirection*/)
+{
+  return JobResult::ERR_FKT_NOT_SUPPORTED;
+}
+
 // *************************************************************************
 // Job methods
 // *************************************************************************
@@ -459,6 +472,7 @@ JobResult JobObjGeo3dCircularPos::selectPosCap(cmd::kin::CmdTargetCOS targetCOS,
       m_diagnosis->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_CIRCLE, DETAILED_DIAG_CIRCLE_INVALID_PARAMETER, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__,
                               "Unsupported target coordinate system for the circle intermediate point: targetCOS = %u (only PCS, MCS, WCS and CCS are supported).",
                               static_cast<std::uint32_t>(targetCOS));
+      m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
       return JobResult::ERR_INVALID_PARAMETER;
   }
 }
@@ -471,6 +485,7 @@ JobResult JobObjGeo3dCircularPos::handleEmptyCircleData()
                             "No circle parameters commanded, but start and end position differ: start = (%g, %g, %g), end = (%g, %g, %g).",
                             m_startPos3D.x(), m_startPos3D.y(), m_startPos3D.z(),
                             m_endPos3D.x(), m_endPos3D.y(), m_endPos3D.z());
+    m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
     return JobResult::ERR_INVALID_PARAMETER;
   }
 
@@ -489,6 +504,7 @@ JobResult JobObjGeo3dCircularPos::transformToPCS(const cmd::PositionT& posInSour
     m_diagnosis->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_FWD_TRAFO_JOBLIST,
                             (jobRes == JobResult::ERR_TRAFO_UNREACHABLE) ? DETAILED_DIAG_JOINT_TRAFO_POS_LIMIT_EXCEEDED : DETAILED_DIAG_GENERAL_ERROR, m_cmd->get()->getFrame()->getSourceInfo(),
                             __FILE__, __FUNCTION__, __LINE__);
+    m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
     return jobRes;
   }
 
@@ -507,6 +523,7 @@ JobResult JobObjGeo3dCircularPos::transformFromPCS(const cmd::PositionT& posInPC
     m_diagnosis->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_BWD_TRAFO_JOBLIST,
                             (jobRes == JobResult::ERR_TRAFO_UNREACHABLE) ? DETAILED_DIAG_JOINT_TRAFO_POS_LIMIT_EXCEEDED : DETAILED_DIAG_GENERAL_ERROR, m_cmd->get()->getFrame()->getSourceInfo(),
                             __FILE__, __FUNCTION__, __LINE__);
+    m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
     return jobRes;
   }
 
@@ -557,6 +574,7 @@ JobResult JobObjGeo3dCircularPos::extractIntermediatePoint(const cmd::PositionT&
         m_diagnosis->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_CIRCLE, DETAILED_DIAG_CIRCLE_INVALID_PARAMETER, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__,
                                 "Unsupported circle parameter at index %u for the intermediate point: circleMeaning = %u, value = %g (only IP_X, IP_Y and IP_Z are supported).",
                                 i, static_cast<std::uint32_t>(entry.m_extCircleMeaning.m_meaning), entry.m_value);
+        m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
         return JobResult::ERR_NOK;
     }
   }
@@ -723,6 +741,7 @@ JobResult JobObjGeo3dCircularPos::validateIntermediatePointParameters(const std:
       m_diagnosis->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_CIRCLE, DETAILED_DIAG_CIRCLE_INVALID_PARAMETER, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__,
                               "Unsupported position capability for the circle intermediate point: posCap = %u (only POS_3D, POS_XY, POS_ZX and POS_YZ are supported).",
                               static_cast<std::uint32_t>(posCap));
+      m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
       return JobResult::ERR_NOK;
   }
 
@@ -792,6 +811,7 @@ JobResult JobObjGeo3dCircularPos::handlePointsOnStraightLine(const char* dominan
                             m_startPos3D.x(), m_startPos3D.y(), m_startPos3D.z(),
                             m_imdPoint3D.x(), m_imdPoint3D.y(), m_imdPoint3D.z(),
                             m_endPos3D.x(), m_endPos3D.y(), m_endPos3D.z());
+    m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
     return JobResult::ERR_NOK;
   }
 
@@ -815,6 +835,7 @@ JobResult JobObjGeo3dCircularPos::checkPointsForCircIpo(Eigen::Vector3d startPoi
                               m_startPos3D.x(), m_startPos3D.y(), m_startPos3D.z(),
                               m_imdPoint3D.x(), m_imdPoint3D.y(), m_imdPoint3D.z(),
                               m_endPos3D.x(), m_endPos3D.y(), m_endPos3D.z());
+      m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
       return JobResult::ERR_NOK;
     }
     else
@@ -921,6 +942,7 @@ JobResult JobObjGeo3dCircularPos::calcGeoData()
     m_diagnosis->setNewDiag(MAIN_DIAG_MOTION_CORE_F2_CMDKIN_GENERAL, DETAILED_DIAG_MATH_ERROR, m_cmd->get()->getFrame()->getSourceInfo(), __FILE__, __FUNCTION__, __LINE__,
                             "The commanded circle points are not on a common plane: z-value in circle plane startPos2D = %g, imdPoint2D = %g, endPos2D = %g.",
                             startPos2D.z(), imdPoint2D.z(), endPos2D.z());
+    m_diagnosis->sendDiagnosis(__FILE__, __FUNCTION__, __LINE__);
     MOTION_CORE_TRACE_ERROR("Error from calcGeoData(), errorCode: 0x%x, z-value in circle plane: startPos2D=%g, intermPos2D=%g, endPos2D=%g",
                             static_cast<std::uint32_t>(JobResult::ERR_MATH), startPos2D.z(), imdPoint2D.z(), endPos2D.z());
     return JobResult::ERR_MATH;

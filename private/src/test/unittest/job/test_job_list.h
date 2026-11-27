@@ -85,8 +85,8 @@ private: // types
   //! @brief structure with test data
   struct TestJobData
   {
-    motion::core::job::JobResult m_result;      //!< the job should return this result
-    std::int32_t m_jobSectId[10];                    //!< these jobs should be in the section
+    motion::core::job::JobResult m_result {};      //!< the job should return this result
+    std::int32_t m_jobSectId[10] {};               //!< these jobs should be in the section
   };
 
   static const std::uint32_t NUMBER_OF_JOBS = 4;     //!< number of jobs to be created for the tests
@@ -96,12 +96,12 @@ private: // types
   //! @brief structure for test cases
   struct TestCasesJL
   {
-    const wchar_t *m_name;                      //!< name of the test case
-    TestJobData m_job[NUMBER_OF_JOBS];          //!< jobs in the test case (that are put into the job list)
-    std::int32_t m_runToSectId;                      //!< run to this section ID
-    motion::core::job::JobResult m_result;      //!< result of the test
-    motion::core::job::JobResult m_result2;     //!< result of the test
-    bool m_doDump;                              //!< dump the running order?
+    const wchar_t *m_name {};                   //!< name of the test case
+    TestJobData m_job[NUMBER_OF_JOBS] {};       //!< jobs in the test case (that are put into the job list)
+    std::int32_t m_runToSectId {};              //!< run to this section ID
+    motion::core::job::JobResult m_result {};   //!< result of the test
+    motion::core::job::JobResult m_result2 {};  //!< result of the test
+    bool m_doDump {};                           //!< dump the running order?
   };
 
 

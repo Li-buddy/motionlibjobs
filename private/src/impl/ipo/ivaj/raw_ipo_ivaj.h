@@ -81,6 +81,7 @@ namespace motion
         //! @param[in]   axisDynFact      axis dynamics limitations (relative, optional)
         /// @param[in]   pathLimits       commanded path dynamic limits
         /// @param[in]   accRadialLim     radial acceleration limit (can be used to reduce the maximum path velocity)
+        /// @param[in]   suppressRawIpoACS  true: suppress the raw ipo ACS (no zone splitting from axis derivatives); false: use the complete raw ipo
         /// @param[in]   targetDist       target distance; way/length of the command path
         /// @param[in]   cycleTime        cycle time
         /// @param[in]   diagnosis        pointer to the diagnosis object (will be filled - but not sent - in case of an error); caller must still set the source information and send the diagnosis
@@ -90,7 +91,7 @@ namespace motion
         /// @param[in]   geoRead          pointer to the geometry read interface 
         void init(ipo::IZoneManager* zoneMgr, const GeoFunct& geoFunct,
                   const cmd::KinAxsCfgT& axisConfig, const cmd::KinAxsCfgT& axisConfigLim, const cmd::DynamicLimitsT* axisDynFact,
-                  ipo::ZoneLimits& pathLimits, double accRadialLim, double targetDist, double cycleTime, dia::IDia* diagnosis, double velStartMax = 0.0, double velEndMax = 0.0,
+                  ipo::ZoneLimits& pathLimits, double accRadialLim, bool suppressRawIpoACS, double targetDist, double cycleTime, dia::IDia* diagnosis, double velStartMax = 0.0, double velEndMax = 0.0,
                   const motion::core::kv_pair::KVPairMapWithMutex* kinParam = nullptr, IGeometryRead* geoRead = nullptr);
 
         //! @brief creates the zones of the command (within the zone manager)
@@ -116,7 +117,7 @@ namespace motion
         //! @brief set the effective limits of a single zone in the zone manager based on the data of the to-do-list
         //! @param[in]   zone     the data of the to-do-list
         //! @param[out]  dest     zone in the zone manager, in which the limits should be set
-        void setZoneEffectiveLimits(const ZoneData& zone, ::motion::core::ipo::ZoneEffLimits& dest);
+        static void setZoneEffectiveLimits(const ZoneData& zone, ::motion::core::ipo::ZoneEffLimits& dest);
 
         //! @brief split a single zone and update all data structures
         //! @param[in,out]   zonePtr     zone in the zone manager, that should be split

@@ -74,13 +74,13 @@ private: // types
 
   struct TestCases
   {
-    const wchar_t* m_name;                           ///< Name of the test case
-    double m_startPos[motion::core::MAX_POS_CRDS];   ///< INPUT:  via Itf start position of the command
-    double m_targetPos[motion::core::MAX_POS_CRDS];  ///< INPUT:  via Itf target position of the command
-    double m_pathWay;                                ///< INPUT:  path way to interpolate
-    double m_pathLenght;                             ///< (geometry interface OUTPUT): total path length
-    double m_ipoPos[motion::core::MAX_POS_CRDS];     ///< OUTPUT: interpolated position on path
-    motion::core::job::JobResult m_result;           ///< expected result after running the jobs
+    const wchar_t* m_name {};                        ///< Name of the test case
+    double m_startPos[motion::core::MAX_POS_CRDS] {}; ///< INPUT:  via Itf start position of the command
+    double m_targetPos[motion::core::MAX_POS_CRDS] {}; ///< INPUT:  via Itf target position of the command
+    double m_pathWay {};                              ///< INPUT:  path way to interpolate
+    double m_pathLenght {};                           ///< (geometry interface OUTPUT): total path length
+    double m_ipoPos[motion::core::MAX_POS_CRDS] {};   ///< OUTPUT: interpolated position on path
+    motion::core::job::JobResult m_result {};         ///< expected result after running the jobs
   };
 
 private: // methods

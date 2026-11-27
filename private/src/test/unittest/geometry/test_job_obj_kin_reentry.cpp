@@ -55,11 +55,13 @@ HRESULT TestJobObjKinReEntry::doInit()
   ICmdPtr::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjKinReEntry::doInit", &m_cmdPtr);
   cmd::kin::KinCmdReentryData::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjKinReEntry::doInit", &m_cmdData);
   ObjKinData::registerPublish(m_handler, &job::SectionNameList::g_objData, "TestJobObjKinReEntry::doInit", &m_kinData);
+  ObjKinCfg::registerPublish(m_handler, &job::SectionNameList::g_objData, "TestJobObjKinReEntry::doInit", &m_kinCfg);
   IGeometryReadWritePtr::registerPublish(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjKinReEntry::doInit", &m_iGeoIfPtr);
   motion::core::cmd::DynamicLimits::registerPublishMutable(m_handler, &job::SectionNameList::g_cmdData, "TestJobObjKinReEntry::doInit", m_cmdDynamicLimits);
 
   // Initialize test data
   m_kinData.set(m_kinObj.getData());
+  m_kinCfg.set(m_kinObj.getKinCfg());
   m_iGeoIfPtr.set(&m_mockGeometry);
   m_cmdData.getRef().m_approachPointSelection = motion::core::cmd::ReEntryApproach::START_POINT;
 
@@ -95,6 +97,7 @@ HRESULT TestJobObjKinReEntry::doTest()
   res |= testAddJobsToJoblist();
   res |= testDetermineTargetPos();
   res |= testPrepareReEntry();
+  res |= testPrepareTargetPosThreadStates();
   res |= testTakeOverLimits();
 
   log(L"\n\n<BLUE><b>------- End Test ---------</b></BLUE>\n");
@@ -231,7 +234,7 @@ HRESULT TestJobObjKinReEntry::testDetermineTargetPos()
   reEntryData.getReEntryTargetKinPosePCSRef() = endPose;
   reEntryData.getInterruptedKinPosePCSRef() = startPose;
   reEntryData.setReEntryDataValid(true);
-
+  static_cast<test::MockKinReEntryData&>(reEntryData).setThreadState(data::IKinReEntryData::ThreadState::DONE);
   log(L"\nVerify mock geometry interface is ready...");
   LOG_TEST_RESULT_SET_PTR(m_iGeoIfPtr.get(), L"Geometry interface should be set");
 
@@ -241,11 +244,11 @@ HRESULT TestJobObjKinReEntry::testDetermineTargetPos()
     motion::core::cmd::KinPose ExpectedPose;
     job::JobResult m_expRes;
   } testCases[] = { //                     approach                pose (x,y,z), orientation (w,x,y,z)  expected result
-    {motion::core::cmd::ReEntryApproach::UNDEF,                   startPose,                           job::JobResult::ERR_NOK},
+    {motion::core::cmd::ReEntryApproach::USE_CONFIGURATION_VALUE, startPose,                           job::JobResult::STS_OK},
     {motion::core::cmd::ReEntryApproach::START_POINT,             startPose,                           job::JobResult::STS_OK},
-    {motion::core::cmd::ReEntryApproach::INTERRUPT_LENGTH_POINT,  startPose,                           job::JobResult::STS_OK},
-    {motion::core::cmd::ReEntryApproach::INTERRUPT_PERCENT_POINT, startPose,                           job::JobResult::STS_OK},
+    {motion::core::cmd::ReEntryApproach::INTERRUPTED_POINT,       startPose,                           job::JobResult::STS_OK},
     {motion::core::cmd::ReEntryApproach::END_POINT,               endPose,                             job::JobResult::STS_OK},
+    {static_cast<motion::core::cmd::ReEntryApproach>(1000),       startPose,                           job::JobResult::ERR_NOK},
   };
 
 
@@ -315,12 +318,12 @@ HRESULT TestJobObjKinReEntry::testTakeOverLimits()
   m_cmdData.getRef().m_approachPointSelection = motion::core::cmd::ReEntryApproach::START_POINT;
   // run the jobs
   m_list->resetJobListExecution();
-  reEntryData.setRestartCommand(nullptr);
+  reEntryData.setRestartCommandStorage(nullptr);
   log(L"\n  run the jobs without restart command (internal warning)...");
   LOG_TEST_RESULT(m_list->runAllJobs(), L"\nUnexpected result while running the jobs", job::JobResult::STS_OK);
 
   log(L"\n  run the jobs without restart command (expect success)...");
-  reEntryData.setRestartCommand(&restartCmd);
+  reEntryData.setRestartCommandStorage(&restartCmd);
   m_list->resetJobListExecution();
   LOG_TEST_RESULT(m_list->runAllJobs(), L"\nUnexpected result while running the jobs", job::JobResult::STS_OK);
 
@@ -338,6 +341,8 @@ HRESULT TestJobObjKinReEntry::testTakeOverLimits()
           dynamicLimits.get().m_dec );
     return E_FAIL;
   }
+
+  reEntryData.setRestartCommandStorage(nullptr);
 
   log(L"\ndone!\n");
   return S_OK;
@@ -374,6 +379,50 @@ HRESULT TestJobObjKinReEntry::testPrepareReEntry()
 
   m_list->resetJobListExecution();
   LOG_TEST_RESULT(m_list->runAllJobs(), L"Should succeed when re-entry completes", job::JobResult::STS_OK);
+
+  log(L"\ndone!\n");
+
+  return S_OK;
+}
+
+HRESULT TestJobObjKinReEntry::testPrepareTargetPosThreadStates()
+{
+  log(L"\n\n<u>Test prepareTargetPos thread state handling:</u>");
+
+  HRESULT res = doInit();
+  if (res != S_OK)
+  {
+    return res;
+  }
+
+  job::JobObjKinReEntry reEntry;
+  LOG_TEST_RESULT(reEntry.addJobsToJoblist(m_list, job::JobListTypes::JOB_JOBLISTTYPE_PREPARATION), L"addJobsToJoblist should return STS_OK.", job::JobResult::STS_OK);
+  LOG_TEST_RESULT(reEntry.registerInputs(m_handler), L"registerInputs should return STS_OK.", job::JobResult::STS_OK);
+
+  auto& reEntryData = m_kinObj.getData()->getReEntryData();
+  auto& mockReEntryData = static_cast<test::MockKinReEntryData&>(reEntryData);
+
+  reEntryData.setReEntryDataValid(true);
+  mockReEntryData.setThreadState(data::IKinReEntryData::ThreadState::IDLE);
+
+  log(L"\nFirst run should request re-entry recreation and wait...");
+  m_list->resetJobListExecution();
+  LOG_TEST_RESULT(m_list->runAllJobs(), L"First run should return STS_PRE_WAIT_ACTIVE.", job::JobResult::STS_PRE_WAIT_ACTIVE);
+
+  log(L"\nThread RUNNING should keep waiting...");
+  mockReEntryData.setThreadState(data::IKinReEntryData::ThreadState::RUNNING);
+  m_list->resetJobListExecution();
+  LOG_TEST_RESULT(m_list->runAllJobs(), L"RUNNING state should return STS_PRE_WAIT_ACTIVE.", job::JobResult::STS_PRE_WAIT_ACTIVE);
+
+  log(L"\nThread FAILED should return error...");
+  mockReEntryData.setThreadState(data::IKinReEntryData::ThreadState::FAILED);
+  m_list->resetJobListExecution();
+  LOG_TEST_RESULT(m_list->runAllJobs(), L"FAILED state should return ERR_NOK.", job::JobResult::ERR_NOK);
+
+  log(L"\nThread DONE should continue and return success...");
+  mockReEntryData.setThreadState(data::IKinReEntryData::ThreadState::DONE);
+  m_list->resetJobListExecution();
+  LOG_TEST_RESULT(m_list->runAllJobs(), L"DONE state should return STS_OK.", job::JobResult::STS_OK);
 
   log(L"\ndone!\n");
 

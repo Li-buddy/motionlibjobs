@@ -242,7 +242,7 @@ void ZoneCluster::mergeClusterZones(std::size_t startIdx, std::size_t endIdx)
   }
 }
 
-void ZoneCluster::mergeZoneEffectiveLimits(::motion::core::ipo::ZoneEffLimits& dest, const ::motion::core::ipo::ZoneEffLimits& src2) const
+void ZoneCluster::mergeZoneEffectiveLimits(::motion::core::ipo::ZoneEffLimits& dest, const ::motion::core::ipo::ZoneEffLimits& src2)
 {
   dest.m_velMax = std::min(dest.m_velMax, src2.m_velMax);
   dest.m_accMax = std::min(dest.m_accMax, src2.m_accMax);

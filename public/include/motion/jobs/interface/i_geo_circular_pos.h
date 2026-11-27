@@ -96,22 +96,39 @@ namespace motion
         /// @return  true = it's a full circle
         virtual bool isFullCircle( ) const = 0;
 
+        
         // -------------------------------------------------------------------------------------------------------------------
         // -------------------------------------------- Writer functions -----------------------------------------------------
         // -------------------------------------------------------------------------------------------------------------------
 
-        /// @brief sets the circle center point
+        /// @brief sets the circle center
+        ///        only relevant for 2D circles
         /// @param[in]  newCenterPoint  new center point
         /// @return success or error
         virtual JobResult setCenterPoint(const ::motion::core::cmd::PositionT& newCenterPoint) = 0;
 
         /// @brief sets the radius of the circle
+        ///        only relevant for 2D circles   
         /// @param[in]  newRadius       new radius
         /// @return success or error
         virtual JobResult setRadius(const double& newRadius) = 0;
 
         /// @brief delete full circle flag
         virtual void deleteFullCircle() = 0;
+
+        /// @brief sets the rotation of the circle
+        ///        As the rotation is set, the circle type is also set from UNDEFINED to CENTER_POINT
+        ///        (in fact the circle type does not matter for an inserted circle, but it must not be UNDEFINED to calculate the circle parameters)
+        /// @param[in]  rotationDirection circle rotation CW (clockwise) or CCW (counter clockwise)
+        /// @return success or error
+        virtual JobResult setRotationDirection(const motion::core::cmd::RotationDirection& rotationDirection) = 0;
+
+        /// @brief sets the circle intermediate point of a 3D circle
+        ///        (the circle runs from the start point via this point to the end point)
+        ///        The commanded circle data of the command are not evaluated anymore.
+        /// @return success ot error (ERR_FKT_NOT_SUPPORTED in case of a 2D circle)
+        virtual JobResult setGeoPosIntermediate(const ::motion::core::cmd::PositionT& newIntermediatePoint) = 0;
+
       };
     }
   }

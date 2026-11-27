@@ -56,12 +56,13 @@ private:  // types
   struct TestData
   {
     const wchar_t* m_name{};                                  //!< name of the test case
-    const double m_wayStart;                                  //!< way at the begin 
-    const double m_wayEnd;                                    //!< way at the end
+    const double m_wayStart {0.0};                            //!< way at the begin 
+    const double m_wayEnd {0.0};                              //!< way at the end
     const ::motion::core::cmd::KinAxsCfgT m_axisConfig{};     //!< axis configurations
     ::motion::core::job::ZoneData m_zone{};             //!< zone data
     const ::motion::core::job::FindWaySplitResult m_expRes{}; //!< expected return value
     const double m_expWaySplit{};                             //!< expected way to split
+    const bool m_suppressRawIpoACS{false};                    //!< true: the axis related (ACS) checks are suppressed
   };
 
 private:  // methods
@@ -74,6 +75,10 @@ private:  // methods
   //! @param[in]  test      data of the test case
   //! @return  S_OK, when the test was successful
   HRESULT runSpecialTestCasesForPathContrains(TestZoneRefinement::TestData& test);
+
+  //! @brief   run the test cases for the zone split by the radial acceleration limit
+  //! @return  S_OK, when the test was successful
+  HRESULT runRadialAccTestCases();
 
 private:  // data
   static const std::vector<TestData> s_testValues;        //!< test data

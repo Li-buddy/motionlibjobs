@@ -185,6 +185,19 @@ const std::vector<TestJobObjKinIVAJ::TestCaseSuppressRawIpo> TestJobObjKinIVAJ::
   false,  // don't check zone span
   false,  // not applicable for noMotion
   AxsCfgModeEnum::NO_RED_CONF
+  },
+  {
+    L"WITH suppressRawIpo flag = true and an active accRadial limit",
+    true,   // set flag
+    true,   // flag value = true
+    0.8,
+  {0.6, 1.2, 1.5, 3.5, 4.0},  // commanded limits
+  {0.6, 1.2, 1.5, 3.5, 4.0},  // expected limits (NOT limited by axes; the mocked geometry has no curvature)
+  1,      // expect exactly 1 zone (constant curvature of the mocked geometry)
+  true,   // check that zone spans entire distance
+  true,   // axis limits are ignored
+  AxsCfgModeEnum::CONF_RED_EQUAL,
+  2.0     // radial acceleration limit -> the raw ipo runs, but without the axis (ACS) part
   }
 };
 
@@ -218,6 +231,8 @@ HRESULT TestJobObjKinIVAJ::doTest()
   res |= testSLS();
   res |= testSingleBlock();
   res |= testFeedrateScalingFactor();
+  res |= testNoMotion();
+  res |= testBeltSyncWaitForStartBlending();
 
   log(L"\n");
   return res;
@@ -309,7 +324,6 @@ HRESULT TestJobObjKinIVAJ::TestEnv::init(const TestCases& test, xTST_Test* base)
   RETURN_TEST_RESULT_BASE(base, motion::core::IpoKinVel::registerRead(&m_jdh, &SectionNameList::g_execGeometry, SectionMatchMode::MATCH_SECTION_BEFORE, "TestJobObjKinIVAJ", m_vel), L"\nCan't register input for test!", JobResult::STS_OK);
   RETURN_TEST_RESULT_BASE(base, motion::core::IpoKinAcc::registerRead(&m_jdh, &SectionNameList::g_execGeometry, SectionMatchMode::MATCH_SECTION_BEFORE, "TestJobObjKinIVAJ", m_acc), L"\nCan't register input for test!", JobResult::STS_OK);
   RETURN_TEST_RESULT_BASE(base, motion::core::IpoKinJrk::registerRead(&m_jdh, &SectionNameList::g_execGeometry, SectionMatchMode::MATCH_SECTION_BEFORE, "TestJobObjKinIVAJ", m_jrk), L"\nCan't register input for test!", JobResult::STS_OK);
-  RETURN_TEST_RESULT_BASE(base, motion::core::cmd::DynamicLimits::registerRead(&m_jdh, &SectionNameList::g_prepDynLimits, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ", m_resultDynLim), L"\nCan't register input for test!", JobResult::STS_OK);
 
   return S_OK;
 }
@@ -341,12 +355,14 @@ HRESULT TestJobObjKinIVAJ::doSingleDynLimTestWithOri(const TestCasesLimWithOri& 
   RETURN_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation!", JobResult::STS_OK);
 
   log(L"\nGet the dynamic limits ...");
-  const motion::core::cmd::DynamicLimits* dynLim;
-  // SectionMatchMode::MATCH_SECTION_EXACT is needed to get the final limits
-  RETURN_TEST_RESULT( motion::core::cmd::DynamicLimits::registerRead(&env.m_jdh, &SectionNameList::g_prepDynLimits, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::checkDynLimWithOrientation()", dynLim), L"\nCan't register input for test!", JobResult::STS_OK);
+
+  const motion::core::IZoneMgr* zoneMgr {};
+  RETURN_TEST_RESULT(motion::core::IZoneMgr::registerRead(&env.m_jdh, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::checkDynLimWithOrientation()", zoneMgr), L"\nCan't read zone manager!", JobResult::STS_OK);
+  const motion::core::ipo::Zone* firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
 
   log(L"\nCheck the dynamic velocity limit ...");
-  LOG_TEST_RESULT_FLT(dynLim->get().m_vel, L"\nUnexpected dynamic limit velocity found", testData.expMaxVel, motion::core::STD_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nUnexpected dynamic limit velocity found", testData.expMaxVel, motion::core::STD_EPS);
 
   return S_OK;
 }
@@ -406,7 +422,7 @@ HRESULT TestJobObjKinIVAJ::doSingleTest(const TestCases& test)
   return analyzeResults(test, pos, vel, acc, jrk, env);
 }
 
-HRESULT TestJobObjKinIVAJ::analyzeResults(const TestCases& test, const std::vector<double>& pos, const std::vector<double>& vel, const std::vector<double>& acc, const std::vector<double>& jrk, const TestEnv& testEnv)
+HRESULT TestJobObjKinIVAJ::analyzeResults(const TestCases& test, const std::vector<double>& pos, const std::vector<double>& vel, const std::vector<double>& acc, const std::vector<double>& jrk, TestEnv& testEnv)
 {
   log(L"\nAnalyze results...");
 
@@ -419,11 +435,29 @@ HRESULT TestJobObjKinIVAJ::analyzeResults(const TestCases& test, const std::vect
   LOG_TEST_RESULT(helper.checkDynamics(pos, vel, acc, jrk), L"\nPath dynamics violation!", S_OK);
   log(L"\n    path limits: vel=%0.3f   acc=%0.3f   dec=%0.3f   jrkAcc=%0.3f   jrkDec=%0.3f", test.m_pathLimits.m_vel, test.m_pathLimits.m_acc, test.m_pathLimits.m_dec, test.m_pathLimits.m_jrkAcc, test.m_pathLimits.m_jrkDec);
 
-  LOG_TEST_RESULT_FLT(testEnv.m_resultDynLim->get().m_vel, L"\nUnexpected velocity limit found!", test.m_expPathLimits.m_vel, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(testEnv.m_resultDynLim->get().m_acc, L"\nUnexpected acceleration limit found!", test.m_expPathLimits.m_acc, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(testEnv.m_resultDynLim->get().m_dec, L"\nUnexpected deceleration limit found!", test.m_expPathLimits.m_dec, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(testEnv.m_resultDynLim->get().m_jrkAcc, L"\nUnexpected jerk acceleration limit found!", test.m_expPathLimits.m_jrkAcc, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(testEnv.m_resultDynLim->get().m_jrkDec, L"\nUnexpected jerk deceleration limit found!", test.m_expPathLimits.m_jrkDec, motion::core::STD_EPS);
+  const motion::core::IZoneMgr* zoneMgr {};
+  RETURN_TEST_RESULT(motion::core::IZoneMgr::registerRead(&testEnv.m_jdh, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::analyzeResults()", zoneMgr), L"\nCan't read zone manager!", JobResult::STS_OK);
+  const motion::core::ipo::Zone* firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  if (firstZone == nullptr)
+  {
+    if (test.m_targDist >= motion::core::geo::STD_GEO_MIN_CMD_IPO_WAY)
+    {
+      error(L"\n  No zone found (but target distance is not very short) - something went wrong!");
+    }
+    else
+    {
+      // for a very short (or zero) target distance no zone is created; skip the dynamic limit checks in this case
+      log(L"\n  No zone found (very short target distance) - skipping dynamic limit checks.");
+    }
+  }
+  else
+  {
+    LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nUnexpected velocity limit found!", test.m_expPathLimits.m_vel, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_accMax, L"\nUnexpected acceleration limit found!", test.m_expPathLimits.m_acc, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_decMax, L"\nUnexpected deceleration limit found!", test.m_expPathLimits.m_dec, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkAccMax, L"\nUnexpected jerk acceleration limit found!", test.m_expPathLimits.m_jrkAcc, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkDecMax, L"\nUnexpected jerk deceleration limit found!", test.m_expPathLimits.m_jrkDec, motion::core::STD_EPS);
+  }
 
   double expStartVel = test.m_reqVelStart >= 0.0 ? test.m_reqVelStart : 0.0;
   log(L"\n  Check start and end velocity (must be %f and 0)...", expStartVel);
@@ -746,34 +780,43 @@ HRESULT TestJobObjKinIVAJ::testExtendedFeedGroup()
 
   RETURN_TEST_RESULT_S(jobObj.addJobsToJoblist(prepList.get(), JobListTypes::JOB_JOBLISTTYPE_PREPARATION), L"\nExpected success!", JobResult::STS_OK);
 
+  const motion::core::IZoneMgr* zoneMgr {};
+  RETURN_TEST_RESULT_S(motion::core::IZoneMgr::registerRead(&env.m_jdh, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::testExtendedFeedGroup()", zoneMgr), L"\nCan't read zone manager!", JobResult::STS_OK);
+
   log(L"\nCheck resulting path dynamics in case of NO extended FeedGroup...");
   RETURN_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation!", JobResult::STS_OK);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_vel, L"\nNot the expected max path vel at resulted dynamic limits!", 1.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_acc, L"\nNot the expected max path acc at resulted dynamic limits!", 5.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_dec, L"\nNot the expected max path dec at resulted dynamic limits!", 6.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_jrkAcc, L"\nNot the expected max path jrkAcc at resulted dynamic limits!", 42.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_jrkDec, L"\nNot the expected max path jrkDec at resulted dynamic limits!", 53.0, ::motion::core::math::DBL_EQL_EPS);
+  const motion::core::ipo::Zone* firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nNot the expected max path vel at resulted dynamic limits!", 1.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_accMax, L"\nNot the expected max path acc at resulted dynamic limits!", 5.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_decMax, L"\nNot the expected max path dec at resulted dynamic limits!", 6.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkAccMax, L"\nNot the expected max path jrkAcc at resulted dynamic limits!", 42.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkDecMax, L"\nNot the expected max path jrkDec at resulted dynamic limits!", 53.0, ::motion::core::math::DBL_EQL_EPS);
 
   log(L"\nCheck resulting path dynamics in case of an extended FeedGroup...");
   env.m_mockJOFeedGroup.setFlagExtendedFG(true);
   env.m_mockJOFeedGroup.setFactorExtendedFG(0.5);
   prepList->resetJobListExecution(); // reset the job list so that it can be executed again
   RETURN_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation!", JobResult::STS_OK);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_vel, L"\nNot the expected max path vel at resulted dynamic limits!", 2.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_acc, L"\nNot the expected max path acc at resulted dynamic limits!", 10.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_dec, L"\nNot the expected max path dec at resulted dynamic limits!", 12.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_jrkAcc, L"\nNot the expected max path jrkAcc at resulted dynamic limits!", 84.0, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_jrkDec, L"\nNot the expected max path jrkDec at resulted dynamic limits!", 106.0, ::motion::core::math::DBL_EQL_EPS);
+  firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nNot the expected max path vel at resulted dynamic limits!", 2.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_accMax, L"\nNot the expected max path acc at resulted dynamic limits!", 10.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_decMax, L"\nNot the expected max path dec at resulted dynamic limits!", 12.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkAccMax, L"\nNot the expected max path jrkAcc at resulted dynamic limits!", 84.0, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkDecMax, L"\nNot the expected max path jrkDec at resulted dynamic limits!", 106.0, ::motion::core::math::DBL_EQL_EPS);
 
   log(L"\nCheck resulting path dynamics in case of an extended FeedGroup, zero factor...");
   env.m_mockJOFeedGroup.setFactorExtendedFG(0.0);
   prepList->resetJobListExecution(); // reset the job list so that it can be executed again
   RETURN_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation!", JobResult::STS_OK);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_vel, L"\nNot the expected max path vel at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_PATH_VELOCITY_VAL, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_acc, L"\nNot the expected max path acc at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_PATH_ACCELERATION_VAL, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_dec, L"\nNot the expected max path dec at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_PATH_ACCELERATION_VAL, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_jrkAcc, L"\nNot the expected max path jrkAcc at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_JERK_VAL, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_jrkDec, L"\nNot the expected max path jrkDec at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_JERK_VAL, ::motion::core::math::DBL_EQL_EPS);
+  firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nNot the expected max path vel at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_PATH_VELOCITY_VAL, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_accMax, L"\nNot the expected max path acc at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_PATH_ACCELERATION_VAL, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_decMax, L"\nNot the expected max path dec at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_PATH_ACCELERATION_VAL, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkAccMax, L"\nNot the expected max path jrkAcc at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_JERK_VAL, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkDecMax, L"\nNot the expected max path jrkDec at resulted dynamic limits!", ::motion::core::ipo::STD_MAX_JERK_VAL, ::motion::core::math::DBL_EQL_EPS);
 
   return S_OK;
 }
@@ -821,6 +864,52 @@ HRESULT TestJobObjKinIVAJ::testSLS()
 }
 
 
+HRESULT TestJobObjKinIVAJ::testNoMotion()
+{
+  log(L"\n\n<BLUE><b>Running test for no motion (suspended / zero way command)</b></BLUE>");
+
+  const std::vector<std::pair<const wchar_t*, motion::core::cmd::kin::CmdFlag>> flags {
+    {L"SUSPENDED", motion::core::cmd::kin::CmdFlag::SUSPENDED},
+    {L"ZERO_WAY",  motion::core::cmd::kin::CmdFlag::ZERO_WAY},
+  };
+
+  for (const auto& [flagName, flag] : flags)
+  {
+    log(L"\n\n<BLUE>Testcase: command flag %ls</BLUE>", flagName);
+    const double dist = 0.8;
+    TestCases test {L"no motion", dist, 0.0, 0.0, 1.0, -1.0, -1.0, {0.4, 0.5, 0.6, 1.2, 1.4}, {0.4, 0.5, 0.6, 1.2, 1.4}, LINE_30_DEGREES, AxsCfgModeEnum::NO_RED_CONF, false};
+
+    TestEnv env;
+    JobObjKinIVAJ jobObj;
+    RETURN_TEST_RESULT_S(jobObj.registerOutputs(&env.m_jdh), L"\nGot error!", JobResult::STS_OK);
+    RETURN_TEST_RESULT_S(env.init(test, this), L"\nError while init the test environment!", S_OK);
+    RETURN_TEST_RESULT_S(jobObj.registerInputs(&env.m_jdh), L"\nGot error while registering inputs!", JobResult::STS_OK);
+    env.m_cmd.setCmdFlag(flag, true);
+
+    std::unique_ptr<IJobList> prepList(createJobList());
+    std::unique_ptr<IJobList> execList(createJobList());
+    RETURN_TEST_RESULT_S(jobObj.addJobsToJoblist(prepList.get(), JobListTypes::JOB_JOBLISTTYPE_PREPARATION), L"\nExpected success!", JobResult::STS_OK);
+    RETURN_TEST_RESULT_S(jobObj.addJobsToJoblist(execList.get(), JobListTypes::JOB_JOBLISTTYPE_EXECUTION), L"\nExpected success!", JobResult::STS_OK);
+
+    RETURN_TEST_RESULT(prepList->runJobsBySecSeq(SectionNameList::g_prepDynLimits.getID()), L"\nError within preparation!", JobResult::STS_OK);
+
+    env.m_kinObj.setRemainingCycleTime(motion::core::STD_CYCLE_TIME);
+    RETURN_TEST_RESULT(execList->runAllJobs(), L"\nExpected command finished in the first cycle!", JobResult::STS_CMD_FINISHED);
+    if (fabs(env.m_way->get() - dist) > EPS_TEST || fabs(env.m_vel->get()) > EPS_TEST || fabs(env.m_acc->get()) > EPS_TEST || fabs(env.m_jrk->get()) > EPS_TEST)
+    {
+      error(L"\nUnexpected ipo data: way=%g (exp. %g), vel=%g, acc=%g, jrk=%g", env.m_way->get(), dist, env.m_vel->get(), env.m_acc->get(), env.m_jrk->get());
+      return E_FAIL;
+    }
+    if (fabs(env.m_kinObj.getRemainingCycleTime()) > EPS_TEST)
+    {
+      error(L"\nRemaining cycle time must be consumed, but is %g", env.m_kinObj.getRemainingCycleTime());
+      return E_FAIL;
+    }
+    log(L"<DARK_GREEN><b>success.</b></DARK_GREEN>");
+  }
+  return S_OK;
+}
+
 HRESULT TestJobObjKinIVAJ::testSuppressRawIpo()
 {
   log(L"\n\n<BLUE><b>Running test for suppressRawIpo functionality</b></BLUE>");
@@ -858,14 +947,15 @@ HRESULT TestJobObjKinIVAJ::runSuppressRawIpoTestCase(const TestCaseSuppressRawIp
   };
 
   RETURN_TEST_RESULT_S(jobObj.registerOutputs(&env.m_jdh), L"\nGot error!", JobResult::STS_OK);
+  env.m_accRadialLim.set(testCase.m_accRadialLim);
   RETURN_TEST_RESULT_S(env.init(baseTestCase, this), L"\nError while init the test environment!", S_OK);
   RETURN_TEST_RESULT_S(jobObj.registerInputs(&env.m_jdh), L"\nGot error while registering inputs!", JobResult::STS_OK);
 
   // Set suppress flag if required
   if (testCase.m_setSuppressFlag)
   {
-    motion::core::SuppressRawIpoJD* suppressFlag;
-    RETURN_TEST_FAILED(motion::core::SuppressRawIpoJD::registerReadMutable(&env.m_jdh, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::testSuppressRawIpo()", suppressFlag), L"\nCan't register suppress flag!");
+    motion::core::SuppressRawIpoAxisPartJD* suppressFlag;
+    RETURN_TEST_FAILED(motion::core::SuppressRawIpoAxisPartJD::registerReadMutable(&env.m_jdh, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::testSuppressRawIpo()", suppressFlag), L"\nCan't register suppress flag!");
     suppressFlag->set(testCase.m_suppressFlagValue);
   }
 
@@ -896,7 +986,7 @@ HRESULT TestJobObjKinIVAJ::runSuppressRawIpoTestCase(const TestCaseSuppressRawIp
   }
 
   // Verify dynamic limits
-  res = verifySuppressRawIpoDynLimits(testCase, env.m_resultDynLim);
+  res = verifySuppressRawIpoDynLimits(testCase, zoneMgr);
   if (FAILED(res))
   {
     return res;
@@ -940,7 +1030,7 @@ HRESULT TestJobObjKinIVAJ::verifySuppressRawIpoZones(const TestCaseSuppressRawIp
   return S_OK;
 }
 
-HRESULT TestJobObjKinIVAJ::verifySuppressRawIpoDynLimits(const TestCaseSuppressRawIpo& testCase, const motion::core::cmd::DynamicLimits* resultDynLim)
+HRESULT TestJobObjKinIVAJ::verifySuppressRawIpoDynLimits(const TestCaseSuppressRawIpo& testCase, const motion::core::IZoneMgr* zoneMgr)
 {
   const wchar_t* limitContext = testCase.m_checkAxisLimitsIgnored ?
     L" (should match commanded limit, NOT axis limit)" :
@@ -948,21 +1038,60 @@ HRESULT TestJobObjKinIVAJ::verifySuppressRawIpoDynLimits(const TestCaseSuppressR
 
   log(L"\n\tVerifying dynamic limits%ls", limitContext);
 
-  LOG_TEST_RESULT_FLT(resultDynLim->get().m_vel,
+  const motion::core::ipo::Zone* firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
+
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax,
                       L"\nVelocity limit mismatch",
                       testCase.m_expPathLimits.m_vel, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(resultDynLim->get().m_acc,
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_accMax,
                       L"\nAcceleration limit mismatch",
                       testCase.m_expPathLimits.m_acc, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(resultDynLim->get().m_dec,
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_decMax,
                       L"\nDeceleration limit mismatch",
                       testCase.m_expPathLimits.m_dec, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(resultDynLim->get().m_jrkAcc,
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkAccMax,
                       L"\nJerk acceleration limit mismatch",
                       testCase.m_expPathLimits.m_jrkAcc, motion::core::STD_EPS);
-  LOG_TEST_RESULT_FLT(resultDynLim->get().m_jrkDec,
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_jrkDecMax,
                       L"\nJerk deceleration limit mismatch",
                       testCase.m_expPathLimits.m_jrkDec, motion::core::STD_EPS);
+
+  log(L"\n\tVerifying maximum dynamic limits over all zones");
+  double maxVel = firstZone->m_effectiveLimits.m_velMax;
+  double maxAcc = firstZone->m_effectiveLimits.m_accMax;
+  double maxDec = firstZone->m_effectiveLimits.m_decMax;
+  double maxJrkAcc = firstZone->m_effectiveLimits.m_jrkAccMax;
+  double maxJrkDec = firstZone->m_effectiveLimits.m_jrkDecMax;
+  for (const motion::core::ipo::Zone* zone = zoneMgr->get()->getNextZone(firstZone); zone != nullptr; zone = zoneMgr->get()->getNextZone(zone))
+  {
+    maxVel = (zone->m_effectiveLimits.m_velMax > maxVel) ? zone->m_effectiveLimits.m_velMax : maxVel;
+    maxAcc = (zone->m_effectiveLimits.m_accMax > maxAcc) ? zone->m_effectiveLimits.m_accMax : maxAcc;
+    maxDec = (zone->m_effectiveLimits.m_decMax > maxDec) ? zone->m_effectiveLimits.m_decMax : maxDec;
+    maxJrkAcc = (zone->m_effectiveLimits.m_jrkAccMax > maxJrkAcc) ? zone->m_effectiveLimits.m_jrkAccMax : maxJrkAcc;
+    maxJrkDec = (zone->m_effectiveLimits.m_jrkDecMax > maxJrkDec) ? zone->m_effectiveLimits.m_jrkDecMax : maxJrkDec;
+  }
+
+  if (testCase.m_expZoneCount == 1)
+  {
+    // with only one zone the minimum and the maximum limits must be identical
+    LOG_TEST_RESULT_FLT(maxVel, L"\nMaximum velocity limit mismatch", firstZone->m_effectiveLimits.m_velMax, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(maxAcc, L"\nMaximum acceleration limit mismatch", firstZone->m_effectiveLimits.m_accMax, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(maxDec, L"\nMaximum deceleration limit mismatch", firstZone->m_effectiveLimits.m_decMax, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(maxJrkAcc, L"\nMaximum jerk acceleration limit mismatch", firstZone->m_effectiveLimits.m_jrkAccMax, motion::core::STD_EPS);
+    LOG_TEST_RESULT_FLT(maxJrkDec, L"\nMaximum jerk deceleration limit mismatch", firstZone->m_effectiveLimits.m_jrkDecMax, motion::core::STD_EPS);
+  }
+  else
+  {
+    // with multiple zones the maximum limits must never be smaller than the first ones
+    LOG_TEST_RESULT_ANY(maxVel >= firstZone->m_effectiveLimits.m_velMax, L"\nMaximum velocity limit is smaller than the first one!");
+    LOG_TEST_RESULT_ANY(maxAcc >= firstZone->m_effectiveLimits.m_accMax, L"\nMaximum acceleration limit is smaller than the first one!");
+    LOG_TEST_RESULT_ANY(maxDec >= firstZone->m_effectiveLimits.m_decMax, L"\nMaximum deceleration limit is smaller than the first one!");
+    LOG_TEST_RESULT_ANY(maxJrkAcc >= firstZone->m_effectiveLimits.m_jrkAccMax, L"\nMaximum jerk acceleration limit is smaller than the first one!");
+    LOG_TEST_RESULT_ANY(maxJrkDec >= firstZone->m_effectiveLimits.m_jrkDecMax, L"\nMaximum jerk deceleration limit is smaller than the first one!");
+    // the maximum limits must not exceed the commanded ones
+    LOG_TEST_RESULT_ANY(maxVel <= testCase.m_pathLimits.m_vel + motion::core::STD_EPS, L"\nMaximum velocity limit exceeds the commanded one!");
+  }
 
   return S_OK;
 }
@@ -1185,16 +1314,96 @@ HRESULT TestJobObjKinIVAJ::testFeedrateScalingFactor()
   std::unique_ptr<IJobList> prepList(createJobList());
   RETURN_TEST_RESULT_S(jobObj.addJobsToJoblist(prepList.get(), JobListTypes::JOB_JOBLISTTYPE_PREPARATION), L"\nExpected success!", JobResult::STS_OK);
 
+  const motion::core::IZoneMgr* zoneMgr {};
+  RETURN_TEST_RESULT_S(motion::core::IZoneMgr::registerRead(&env.m_jdh, &SectionNameList::g_cmdData, SectionMatchMode::MATCH_SECTION_EXACT, "TestJobObjKinIVAJ::testFeedrateScalingFactor()", zoneMgr), L"\nCan't read zone manager!", JobResult::STS_OK);
+
   log(L"\nCheck path velocity with feedrate scaling factor %0.3f...", SCALING_FACTOR);
   RETURN_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation!", JobResult::STS_OK);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_vel, L"\nPath velocity must be scaled by the feedrate scaling factor!", VEL_CMD * SCALING_FACTOR, ::motion::core::math::DBL_EQL_EPS);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_acc, L"\nPath acceleration must not be scaled!", 5.0, ::motion::core::math::DBL_EQL_EPS);
+  const motion::core::ipo::Zone* firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nPath velocity must be scaled by the feedrate scaling factor!", VEL_CMD * SCALING_FACTOR, ::motion::core::math::DBL_EQL_EPS);
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_accMax, L"\nPath acceleration must not be scaled!", 5.0, ::motion::core::math::DBL_EQL_EPS);
 
   log(L"\nCheck path velocity with a feedrate scaling factor of zero (no scaling)...");
   env.m_kinFeedrateScalingFactor.set(0.0);
   prepList->resetJobListExecution();
   RETURN_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation!", JobResult::STS_OK);
-  LOG_TEST_RESULT_FLT(env.m_resultDynLim->get().m_vel, L"\nPath velocity must not be scaled with a factor of zero!", VEL_CMD, ::motion::core::math::DBL_EQL_EPS);
+  firstZone = zoneMgr->get()->getFirstZoneOfCmd();
+  RETURN_TEST_RESULT_ANY(firstZone != nullptr, L"\nNo zone found!");
+  LOG_TEST_RESULT_FLT(firstZone->m_effectiveLimits.m_velMax, L"\nPath velocity must not be scaled with a factor of zero!", VEL_CMD, ::motion::core::math::DBL_EQL_EPS);
+
+  return S_OK;
+}
+
+HRESULT TestJobObjKinIVAJ::testBeltSyncWaitForStartBlending()
+{
+  log(L"\n\n<BLUE><b>Running test to check the velocity override with belt sync stop condition while blending.</b></BLUE>");
+
+  struct TestCase
+  {
+    const wchar_t* m_name {};     ///< name of the test case
+    bool m_publishPreCmd {};      ///< publish BlendingPreCmdJD?
+    bool m_isPreCmd {};           ///< value of BlendingPreCmdJD
+    bool m_recursiveCall {};      ///< is the command called recursively?
+    bool m_stopCondition {};      ///< is BELT_SYNC_WAIT_FOR_START set?
+    double m_expVelFactor {};     ///< expected velocity override factor
+  };
+
+  const std::vector<TestCase> testCases {
+    // name                                                 publishPreCmd isPreCmd recursive stopCond expVelFactor
+    {L"1 no stop condition",                                false,        false,   false,    false,   0.8},
+    {L"2 stop condition, no blending",                      false,        false,   false,    true,    0.0},
+    {L"3 stop condition, no blending, recursive",           false,        false,   true,     true,    0.0},
+    {L"4 stop condition, pre cmd, not recursive",           true,         true,    false,    true,    0.0},
+    {L"5 stop condition, pre cmd flag false, recursive",    true,         false,   true,     true,    0.0},
+    {L"6 stop condition, pre cmd, recursive",               true,         true,    true,     true,    0.8},
+    {L"7 no stop condition, pre cmd, recursive",            true,         true,    true,     false,   0.8},
+  };
+
+  constexpr double VEL_CMD_MAX = 1.0;
+  constexpr double OVERRIDE = 0.8;
+  constexpr auto BELT_SYNC_COND = motion::core::data::KinVelStopCondition::BELT_SYNC_WAIT_FOR_START;
+
+  for (const auto& test : testCases)
+  {
+    log(L"\n\tRunning test case: %ls ...", test.m_name);
+    TestEnv env;
+    JobObjKinIVAJ jobObj;
+    motion::core::BlendingPreCmdJD isBlendingPreCmd {test.m_isPreCmd};
+
+    RETURN_TEST_RESULT_S(jobObj.registerOutputs(&env.m_jdh), L"\nGot error!", JobResult::STS_OK);
+    RETURN_TEST_RESULT_S(env.init({L"", 0.8, 0.0, 0.0, OVERRIDE, 1.0, -1.0, {VEL_CMD_MAX, 0.5, 0.6, 1.2, 1.4}, {VEL_CMD_MAX, 0.5, 0.6, 1.2, 1.4}, LINE_30_DEGREES, AxsCfgModeEnum::NO_RED_CONF}, this), L"\nError while init the test environment!", S_OK);
+    if (test.m_publishPreCmd)
+    {
+      RETURN_TEST_RESULT_S(motion::core::BlendingPreCmdJD::registerPublish(&env.m_jdh, &SectionNameList::g_cmdData, "TestJobObjKinIVAJ", &isBlendingPreCmd), L"\nCan't register output for test!", JobResult::STS_OK);
+    }
+    RETURN_TEST_RESULT_S(jobObj.registerInputs(&env.m_jdh), L"\nGot error while registering inputs!", JobResult::STS_OK);
+
+    std::unique_ptr<IJobList> prepList(createJobList());
+    RETURN_TEST_RESULT_S(jobObj.addJobsToJoblist(prepList.get(), JobListTypes::JOB_JOBLISTTYPE_PREPARATION), L"\nExpected success!", JobResult::STS_OK);
+    LOG_TEST_RESULT(prepList->runAllJobs(), L"\nError within preparation jobList!", JobResult::STS_OK);
+    std::unique_ptr<IJobList> execList(createJobList());
+    RETURN_TEST_RESULT_S(jobObj.addJobsToJoblist(execList.get(), JobListTypes::JOB_JOBLISTTYPE_EXECUTION), L"\nExpected success!", JobResult::STS_OK);
+
+    // init ipo mockups to get getActCmdVelocity()
+    std::unique_ptr<motion::core::ipo::IIpo> mockIIpo {new TestIIpo()};
+    auto ipoIVAJ = std::make_unique<TestIpoIVAJ>();
+    ipoIVAJ->setReturn(motion::core::ipo::IpoResult::STS_OK);
+    static_cast<TestIIpo*>(mockIIpo.get())->setIpoIVAJ(ipoIVAJ);
+    jobObj.setIpoForTesting(mockIIpo);
+    jobObj.getIpoForTesting()->setCmdMaxVelocity(VEL_CMD_MAX);
+
+    if (test.m_recursiveCall)
+    {
+      env.m_cmd.setRecursiveCall();
+    }
+    auto& velOvr = env.m_kinObj.getData()->getVelOverrideData();
+    velOvr.setInternalStopCondition(BELT_SYNC_COND, test.m_stopCondition);
+
+    LOG_TEST_RESULT(execList->runAllJobs(), L"\nError within execution jobList!", JobResult::STS_OK);
+    LOG_TEST_RESULT_FLT(jobObj.getIpoForTesting()->getActCmdVelocity(), L"\nNot the expected command velocity from ipo!", test.m_expVelFactor * VEL_CMD_MAX, ::motion::core::STD_EPS);
+    LOG_TEST_RESULT(velOvr.getInternalStopCondition(BELT_SYNC_COND), L"\nStop condition must not be changed by the job object!", test.m_stopCondition);
+  }
 
   return S_OK;
 }

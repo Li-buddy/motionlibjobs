@@ -276,7 +276,7 @@ HRESULT TestJobListReentrant::testGetSeqNrError(DummyJobObject& jobObject)
   job::SectionManager::getMgr()->readSectionSequence("TST_Input");
 
   // If you add a new job increase this number here by one otherwise you get a ERR_SECTION_NOT_FOUND
-  job::JobResult jobResult = m_jobList->addJob([self = &jobObject](const motion::core::job::JobListContext &context) { return self->myJob(context); }, "TestError::getName()", 124);
+  job::JobResult jobResult = m_jobList->addJob([self = &jobObject](const motion::core::job::JobListContext &context) { return self->myJob(context); }, "TestError::getName()", 125);
   
   if (jobResult != job::JobResult::ERR_SECTION_NOT_FOUND)
   {

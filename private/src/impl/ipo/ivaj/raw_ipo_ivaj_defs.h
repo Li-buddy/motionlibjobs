@@ -73,20 +73,29 @@ namespace motion
         OneAxsGeoData m_data[::motion::core::MAX_AXES_PER_KIN];   //!< geometry data per axis
       };
 
+      //! @brief cartesian path geometry data for a single point on the path (only filled when the radial acceleration limit is active)
+      struct PathGeoData
+      {
+        ::motion::core::cmd::PositionT m_tangent {};   //!< first derivative of the cartesian position according to path parameter way
+        double m_curvature {};                         //!< curvature (norm of the second derivative, arc length parametrization)
+        bool m_valid {false};                          //!< true: data is valid
+      };
+
       //! @brief all data/constrains for a single point on the path
       struct SinglePointData
       {
-        ::motion::core::ipo::ZoneLimits m_pathConstrains;   //!< path constrains at this point
-        AxsGeoData m_axisGeoData;                           //!< geometry data per axis at this point
-        double m_maxVel {};                                 //!< maximum path velocity (based on a simple VA profile)
+        ::motion::core::ipo::ZoneLimits m_pathConstrains {};   //!< path constrains at this point
+        AxsGeoData m_axisGeoData {};                           //!< geometry data per axis at this point
+        double m_maxVel {};                                    //!< maximum path velocity (based on a simple VA profile)
+        PathGeoData m_pathGeoData {};                          //!< cartesian path geometry data (only for the radial acceleration limit)
       };
 
       //! @brief structure to hold the data of a single zone start/end (some kind of cache to avoid double calculation)
       struct ZoneData
       {
         std::size_t m_zoneIdx {};     //!< zone index within the command
-        SinglePointData m_start;      //!< data/constrains at the start of the zone 
-        SinglePointData m_end;        //!< data/constrains at the start of the zone 
+        SinglePointData m_start {};   //!< data/constrains at the start of the zone
+        SinglePointData m_end {};     //!< data/constrains at the start of the zone
       };
 
       //! @brief Return codes of the check if a zone split is required

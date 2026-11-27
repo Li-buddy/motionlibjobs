@@ -138,9 +138,12 @@ namespace motion
         void initVajForSingleBlock(double remainingWay);
 
         //! @brief Get the minimum dynamic limits over all zones of the command.
-        //! @return DynamicLimitsT with minimum values across all zones
-        //! @param[in] res  DynamicLimits
+        //! @param[out] res  DynamicLimits with minimum values across all zones
         void getMinDynLimitsOverAllZones(motion::core::cmd::DynamicLimitsT& res);
+
+        /// @brief Gets the dynamic limits for the maximum-velocity zone and writes them to the output argument.
+        /// @param[out] res A reference to a DynamicLimitsT object that receives the dynamic limits.
+        void getDynLimitsAtVelMaxZone(motion::core::cmd::DynamicLimitsT& res);
 
         /// @brief Special job for calculation of the phase end conditions.
         /// @return                     STS_OK success, ERR_NOK internal error occurs
@@ -181,8 +184,10 @@ namespace motion
         /// @return   Return actual command velocity for kinematics
         double getActCommandVelocity();
 
-
-
+        /// @brief Returns the active velocity override factor. For a recursively called pre corner blending command
+        ///        the internal stop condition BELT_SYNC_WAIT_FOR_START is ignored.
+        /// @return   Active velocity override factor
+        double getVelOverrideFactor() const;
 
       private: // data
 
@@ -207,6 +212,7 @@ namespace motion
         const CmdTransitionLimit* m_cmdTransLim {};        ///< (INPUT) transition limits of the command
         const KinematicsPos* m_geoIpoPos{};                ///< (INPUT) the interpolated kinematics position
         const RequestedPathVelStart* m_reqPathVelStart {}; ///< (INPUT) requested path start velocity
+        const BlendingPreCmdJD* m_isBlendingPreCmd {};     ///< (INPUT, optional) flag signals that this command is a pre corner blending command
         ::motion::core::job::IJobObjFeedGroup* m_iFeedGroup {};         ///< (INPUT) interface to the feedGroup
         const VelDriveSLSKinJD* m_velKinDriveSLSJD {};        ///< (INPUT) kinematics path SLS velocity (SLS from Drive)
         const KinFeedrateScalingFactorJD* m_kinFeedrateScalingFactor {};  ///< (INPUT) kinematics path feedrate scaling factor
@@ -224,13 +230,14 @@ namespace motion
         IpoKinAcc m_ipoKinAcc;              ///< (OUTPUT) interpolated acceleration
         IpoKinJrk m_ipoKinJrk;              ///< (OUTPUT) interpolated jerk
         IJobObjIpoKinPtr m_ipoJobObject;    ///< (OUTPUT) IJobObjIpoKin interface
-        cmd::DynamicLimits m_finalLimits;   ///< (OUTPUT) determined dynamic path limits for this command (that will not exceed the axis limits)
+        DynamicLimitsAtVelMaxZoneJD m_dynLimAtVelMaxZone;   ///< (OUTPUT) dynamic limits at the zone with maximum velocity (for the command)
         AdditionalLimits m_addLimits{};     ///< (OUTPUT) determined additional path limits for this command (dec and jerkdec for configured and limited axes limits)
         TotalTimeMinIpoMoveCmdJD m_dTMinIpoMoveCmd {-1.0}; ///< (OUTPUT) minimal total time the ipo needs to move the command
-        SuppressRawIpoJD m_suppressRawIpo {false};        ///< (INPUT/OUTPUT) flag to suppress the rawIpo calculation; in this case we will get only one zone with dynamics are derived directly from the command/kinematics limits without looking at the axis limits;
+        SuppressRawIpoAxisPartJD m_suppressRawIpoACS {false};        ///< (INPUT/OUTPUT) flag to suppress the rawIpo ACS calculations; in this case we will get only one zone with dynamics are derived directly from the command/kinematics limits without looking at the axis limits or less zones in case of accRadial;
 
 
         // SingleBlock / CEM (Command Execution Mode) related members
+        cmd::DynamicLimitsT m_dynLimMinOverAllZones {};  ///< minimum dynamic limits over all zones of the command (used for VAJ single-step)
         std::unique_ptr<motion::core::ipo::IIpo> m_ipoVAJSingleStep {motion::core::ipo::getIpo(motion::core::ipo::IpoTypeID::IPO_TYPE_ID_VAJ)};  ///< VAJ interpolator for SingleBlock mode
         motion::core::data::CEMState m_cemState {motion::core::data::CEMState::CEM_AUTOMATIC};  ///< currently tracked Command Execution Mode (CEM) state
         bool m_cemStateInitialized {false};     ///< CEM state initialized in first execution cycle?

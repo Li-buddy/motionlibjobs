@@ -74,14 +74,14 @@ private: // types
 
   struct TestCases
   {
-    const wchar_t* m_name;                           ///< Name of the test case
-    ::motion::core::cmd::AxisInfo m_axisInfo[motion::core::MAX_AXES_PER_KIN]; ///< INPUT:  via Itf axis info of all axis
-    double m_startPos[motion::core::MAX_AXES_PER_KIN];                        ///< INPUT:  via Itf start position of the command
-    double m_targetPos[motion::core::MAX_AXES_PER_KIN];                       ///< INPUT:  via Itf target position of the command
-    double m_ipoLength;                                                       ///< INPUT:  path length to interpolate [0..1]
-    double m_pathLength;                                                      ///< expected add axes length
-    double m_ipoPos[motion::core::MAX_AXES_PER_KIN];                          ///< expected ipo position
-    motion::core::job::JobResult m_result;                                    ///< expected result after running the jobs
+    const wchar_t* m_name {};                         ///< Name of the test case
+    ::motion::core::cmd::AxisInfo m_axisInfo[motion::core::MAX_AXES_PER_KIN] {}; ///< INPUT:  via Itf axis info of all axis
+    double m_startPos[motion::core::MAX_AXES_PER_KIN] {};                        ///< INPUT:  via Itf start position of the command
+    double m_targetPos[motion::core::MAX_AXES_PER_KIN] {};                       ///< INPUT:  via Itf target position of the command
+    double m_ipoLength {};                                                       ///< INPUT:  path length to interpolate [0..1]
+    double m_pathLength {};                                                      ///< expected add axes length
+    double m_ipoPos[motion::core::MAX_AXES_PER_KIN] {};                          ///< expected ipo position
+    motion::core::job::JobResult m_result {};                                    ///< expected result after running the jobs
   };
 
 private: // data

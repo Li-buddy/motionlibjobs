@@ -78,29 +78,29 @@ private: // types
   /// @brief structure for input data of the KinJogLimitHelper
   struct TestInput
   {
-    motion::core::cmd::KinPose m_startPose;             ///< start position
-    bool m_isAxisJog;                                   ///< is it axis jog
+    motion::core::cmd::KinPose m_startPose {};          ///< start position
+    bool m_isAxisJog {};                                ///< is it axis jog
     std::vector<std::uint8_t> m_iterPos;                ///< indexes of relevant positions axes
     std::vector<std::uint8_t> m_iterAxes;               ///< indexes of relevant additional axes
     std::vector<std::uint8_t> m_iterOri;                ///< indexes of relevant orientation axes
-    double m_initialIncrement;                          ///< initial increment of the command data
-    double m_factorOriPartOfJogDir;                     ///< factor of ori part regarding to the cmdDir
-    double m_rotToLinFactor;                            ///< factor to convert a rotational way into a translatorical way
-    bool m_oriPartInDir;                                ///< true, if dir contains an ori part
-    double m_normedDir[motion::core::MAX_AXES_PER_KIN]; ///< normed direction vector
+    double m_initialIncrement {};                       ///< initial increment of the command data
+    double m_factorOriPartOfJogDir {};                  ///< factor of ori part regarding to the cmdDir
+    double m_rotToLinFactor {};                         ///< factor to convert a rotational way into a translatorical way
+    bool m_oriPartInDir {};                             ///< true, if dir contains an ori part
+    double m_normedDir[motion::core::MAX_AXES_PER_KIN] {}; ///< normed direction vector
   };
 
   /// @brief structure for a single test case
   struct TestCase
   {
-    const wchar_t* m_name;                             ///< name of the test case
-    TestInput m_input;                                 ///< input data for the KinJogLimitHelper
+    const wchar_t* m_name {};                          ///< name of the test case
+    TestInput m_input {};                              ///< input data for the KinJogLimitHelper
     std::vector<test::TestZone> m_safeZones;           ///< safe zones for the test case
-    double m_axsCfg[2];                                ///< axes configuration
-    bool m_forceTrafoError;                            ///< should the test force a transformation error?
-    std::uint32_t m_expRootCause;                      ///< expected root cause index
-    motion::core::job::JobResult m_expResult;          ///< expected result
-    double m_endPos[2];                                ///< expected end position (only for successful cases)
+    double m_axsCfg[2] {};                             ///< axes configuration
+    bool m_forceTrafoError {};                         ///< should the test force a transformation error?
+    std::uint32_t m_expRootCause {};                   ///< expected root cause index
+    motion::core::job::JobResult m_expResult {};       ///< expected result
+    double m_endPos[2] {};                             ///< expected end position (only for successful cases)
   };
 
   class MySafeZones : public test::MockISafeZones

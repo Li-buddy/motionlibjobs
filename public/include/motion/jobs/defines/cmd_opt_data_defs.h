@@ -159,6 +159,13 @@ namespace motion
         bool m_isEternal {false};                               ///< defines the eternal command option mode
       };
 
+      /// @brief Parameter of the retrace generated command option
+      struct OptionRetraceGeneratedT
+      {
+        std::pair<std::uint64_t, std::uint64_t> m_retracePointIndex {0, 0};  ///< indexes of the retrace points (lower and upper)
+        bool m_isEndOfPoints {false};                          ///< is this the end of the point list (or end of increment)?
+      };
+
 
       //! Here, the data types for command options have to be defined.
       //! These data types are provided by the command options.
@@ -175,6 +182,7 @@ namespace motion
       DECLARE_JOB_DATA_TYPE(OptFeedGroup, OptionFeedGroupT);         //!< Option feedGroup for kinematics
       DECLARE_JOB_DATA_TYPE(OptActivePlaneData, OptionActivePlaneT); //!< Option active plane for kinematics
       DECLARE_JOB_DATA_TYPE(OptRadialAccLimitData, double);          //!< Option radial acceleration limit for kinematics path
+      DECLARE_JOB_DATA_TYPE(OptRetraceGeneratedData, OptionRetraceGeneratedT); //!< Option retrace generated (index of the retrace point, isEndOfPoints?)
     }
   }
 }

@@ -45,7 +45,7 @@ struct KinCmdMoveCircularT
   // cppcheck-suppress unusedStructMember ; Multiple false positives: the elements of the structure are used in tests via JobData
   ADDAuxiliaryPosT m_centerPos;                            //!< Commanded center position of the circle
   // cppcheck-suppress unusedStructMember ; Multiple false positives: the elements of the structure are used in tests via JobData
-  bool m_direction;                                        //!< Commanded direction
+  bool m_direction {false};                                //!< Commanded direction
 };
 
 //! Define some additional static ID's:

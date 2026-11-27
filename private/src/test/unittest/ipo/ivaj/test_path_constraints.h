@@ -87,7 +87,7 @@ private:  // types
   struct TestData
   {
     const wchar_t* m_name{};                                  //!< name of the test case
-    const double m_way;                                         //!< way at which everything is to be calculated
+    const double m_way {0.0};                                  //!< way at which everything is to be calculated
     ::motion::core::job::GeoFunct m_geoFunct{};               //!< function pointer to the geometry mockup job list
     GeoFunctDer m_geoFunctDer{};                              //!< lambda function to calculate the position derivatives for test
     const ::motion::core::cmd::KinAxsCfgT m_axisConfig{};     //!< axis configurations
@@ -156,6 +156,10 @@ private:  // methods
   //! @brief Test the reduction of the path velocity by the radial acceleration limit
   //! @return  S_OK, when the test was successful
   HRESULT testAccRadialLimit();
+
+  //! @brief Test the path constrains when the axis (ACS) part of the raw ipo is suppressed
+  //! @return  S_OK, when the test was successful
+  HRESULT testSuppressRawIpoACS();
 
 private:  // data
   static const std::vector<TestData> s_testValues;        //!< test data
